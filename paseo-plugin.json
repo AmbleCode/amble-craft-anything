@@ -1,0 +1,10 @@
+{
+  "id": "craft-anything",
+  "name": "Amble Craft Anything",
+  "category": "addon",
+  "description": "Study how a website, app or game works and let your Amble agents build your own version.",
+  "icon": "assets/icon.png",
+  "requirements": {
+    "paseo": ">=0.11.2"
+  }
+}
