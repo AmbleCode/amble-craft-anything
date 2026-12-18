@@ -200,12 +200,13 @@ function Start({
     paseo.providers
       .snapshot()
       .then(({ entries }) => {
-        if (!live) return;
+        if (!live) return undefined;
         const usable = entries
           .filter((entry) => entry.enabled && entry.status === "ready")
           .map((entry) => ({ label: String(entry.provider), value: String(entry.provider) }));
         setProviders(usable);
         setProvider((current) => current || usable[0]?.value || "");
+        return undefined;
       })
       .catch((e) => live && setFailure(errorText(e)));
     return () => {
@@ -327,6 +328,7 @@ function Runs({ theme }: { theme: PluginTheme }) {
       })
       .catch(() => {
         if (live) setRuns([]);
+        return undefined;
       });
     return () => {
       live = false;

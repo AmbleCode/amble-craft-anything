@@ -32,5 +32,7 @@ desktop app are not used.
 
 `tests/craft.test.ts` covers the release pins, checksum refusal, host allow-list, MCP arguments and
 prompt quoting. The Windows x64 archive was opened and its CLI answered an MCP `initialize` in
-clean-room mode. macOS and Linux archives are pinned from the release's published sums but their
-layout and the end-to-end agent flow in a running Amble host have not been exercised.
+clean-room mode; the macOS universal archive was opened on macOS 26.6.2 (arm64) and its CLI
+answered the same handshake. The Linux archive's layout and all pinned hashes were verified, but
+its CLI is glibc-linked and was not run on the musl-only Linux runtime available here. The
+end-to-end agent flow in a running Amble host has not been exercised.
