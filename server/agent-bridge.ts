@@ -4,6 +4,9 @@
 // This serves that protocol on a loopback socket and runs each session as an ordinary Amble agent,
 // so the host's providers, sign-ins and permission rules apply and no key passes through here.
 //
+// Permission requests are never passed on: Craft Anything's own approval rules would answer them.
+// Each one stays pending in Amble, where the person answers it, and the panel says it is waiting.
+//
 // Protocol: the first line is the bridge token; every later line is one JSON-RPC message.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import net from "node:net";
@@ -25,10 +28,6 @@ export interface BridgeAgent {
   };
   send(text: string): Promise<void>;
   stop(): Promise<void>;
-  respondToPermission(options: {
-    requestId: string;
-    response: { behavior: "allow" } | { behavior: "deny"; message?: string };
-  }): Promise<void>;
 }
 
 export interface BridgeHost {
@@ -58,7 +57,6 @@ interface Rpc {
   id?: number | string;
   method?: string;
   params?: Record<string, unknown>;
-  result?: unknown;
 }
 
 type Send = (message: Record<string, unknown>) => void;
@@ -82,7 +80,7 @@ export function mcpServerMap(list: unknown): Record<string, unknown> {
   return servers;
 }
 
-/** The ACP tool kind and input Craft Anything's approval rules read. */
+/** The ACP tool kind and input Craft Anything's build log reads. */
 export function toolShape(detail: unknown, fallback: unknown) {
   const d = (detail ?? {}) as Record<string, unknown>;
   switch (d.type) {
@@ -152,8 +150,6 @@ export function sessionUpdate(item: Record<string, unknown>, seen: Set<string>) 
 export function createConnection(options: BridgeOptions, send: Send) {
   let agent: BridgeAgent | null = null;
   let running: ((stopReason: string, error?: string) => void) | null = null;
-  let nextId = 0;
-  const asks = new Map<number, string>();
 
   const reply = (id: Rpc["id"], result: unknown) => send({ jsonrpc: "2.0", id, result });
   const fail = (id: Rpc["id"], code: number, message: string) =>
@@ -161,24 +157,14 @@ export function createConnection(options: BridgeOptions, send: Send) {
   const notify = (update: unknown) =>
     send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: agent?.id, update } });
 
-  function ask(request: Record<string, unknown>) {
-    const id = ++nextId;
-    asks.set(id, text(request.id));
-    send({
-      jsonrpc: "2.0",
-      id,
-      method: "session/request_permission",
-      params: {
-        sessionId: agent?.id,
-        toolCall: {
-          toolCallId: text(request.id),
-          title: text(request.title) || text(request.name),
-          ...toolShape(request.detail, request.input),
-        },
-        options: [
-          { optionId: "allow", name: "Allow", kind: "allow_once" },
-          { optionId: "reject", name: "Deny", kind: "reject_once" },
-        ],
+  /** Says in the panel what the person has to answer in Amble. The request itself stays there. */
+  function waiting(request: Record<string, unknown>) {
+    const what = text(request.title) || text(request.name) || "a tool";
+    notify({
+      sessionUpdate: "agent_message_chunk",
+      content: {
+        type: "text",
+        text: `\n\nWaiting for your permission: ${what}. Answer it in the Craft Anything agent's chat in Amble.\n\n`,
       },
     });
   }
@@ -203,7 +189,7 @@ export function createConnection(options: BridgeOptions, send: Send) {
       if (event.type === "timeline" && event.item) {
         const update = sessionUpdate(event.item, seen);
         if (update) notify(update);
-      } else if (event.type === "permission_requested" && event.request) ask(event.request);
+      } else if (event.type === "permission_requested" && event.request) waiting(event.request);
       else if (event.type === "turn_completed") running?.("end_turn");
       else if (event.type === "turn_canceled") running?.("cancelled");
       else if (event.type === "turn_failed" || event.type === "error")
@@ -220,7 +206,6 @@ export function createConnection(options: BridgeOptions, send: Send) {
     } finally {
       unsubscribe();
       running = null;
-      asks.clear();
     }
   }
 
@@ -257,17 +242,6 @@ export function createConnection(options: BridgeOptions, send: Send) {
     }
   }
 
-  async function response(message: Rpc) {
-    const requestId = asks.get(message.id as number);
-    if (!requestId || !agent) return;
-    asks.delete(message.id as number);
-    const outcome = (message.result as { outcome?: { optionId?: string } } | undefined)?.outcome;
-    await agent.respondToPermission({
-      requestId,
-      response: outcome?.optionId === "allow" ? { behavior: "allow" } : { behavior: "deny" },
-    });
-  }
-
   return {
     async line(line: string) {
       let message: Rpc;
@@ -277,9 +251,9 @@ export function createConnection(options: BridgeOptions, send: Send) {
         return;
       }
       try {
-        await (message.method ? request(message) : response(message));
+        if (message.method) await request(message);
       } catch (error) {
-        if (message.method && message.id !== undefined)
+        if (message.id !== undefined)
           fail(message.id, -32603, error instanceof Error ? error.message : String(error));
       }
     },

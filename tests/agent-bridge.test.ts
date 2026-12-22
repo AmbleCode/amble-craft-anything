@@ -48,7 +48,9 @@ async function connect(host: BridgeHost, selection: string | null, token?: strin
   socket.on("error", () => {});
   const queue: Record<string, any>[] = [];
   const waiting: ((value: Record<string, any>) => void)[] = [];
-  readline.createInterface({ input: socket }).on("line", (line) => {
+  const lines = readline.createInterface({ input: socket });
+  lines.on("error", () => {});
+  lines.on("line", (line) => {
     const value = JSON.parse(line);
     const next = waiting.shift();
     if (next) next(value);
@@ -112,22 +114,18 @@ describe("agent bridge", () => {
       type: "permission_requested",
       request: { id: "p1", name: "Bash", detail: { type: "shell", command: "npm install" } },
     });
-    const ask = await client.read();
-    expect(ask.method).toBe("session/request_permission");
-    expect(ask.params.toolCall).toMatchObject({
-      kind: "execute",
-      rawInput: { command: "npm install" },
-    });
+    // Never ACP's session/request_permission: Craft Anything's rules would answer that itself.
+    const notice = await client.read();
+    expect(notice.method).toBe("session/update");
+    expect(notice.params.update.content.text).toContain("Waiting for your permission: Bash.");
     client.write({
       jsonrpc: "2.0",
-      id: ask.id,
-      result: { outcome: { outcome: "selected", optionId: "reject" } },
+      id: 1,
+      result: { outcome: { outcome: "selected", optionId: "allow" } },
     });
-    await expect
-      .poll(() => fake.log)
-      .toContainEqual({ answer: { requestId: "p1", response: { behavior: "deny" } } });
     fake.emit({ type: "turn_completed" });
     expect((await client.read()).result).toEqual({ stopReason: "end_turn" });
+    expect(fake.log.filter((entry) => (entry as any).answer)).toEqual([]);
   });
 
   it("reports a failed turn and stops one whose caller left", async () => {
