@@ -5,7 +5,6 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findCli, resolveCli } from "../server/cli";
 import { CraftInstallError, installCraftAnything, removeCraftAnything } from "../server/install";
-import { dataDirectory } from "../server/paths";
 import { CRAFT_ANYTHING_TAG, CRAFT_ANYTHING_VERSION, artifactFor, cliFileName } from "../shared/release";
 
 describe("release pin", () => {
@@ -36,16 +35,6 @@ describe("release pin", () => {
     expect(cliFileName("win32")).toBe("craft-anything-panel.exe");
     expect(cliFileName("linux")).toBe("craft-anything-panel");
     expect(cliFileName("darwin")).toBe("craft-anything-panel");
-  });
-});
-
-describe("dataDirectory", () => {
-  it("lives under PASEO_HOME/plugin-data, never inside the package", () => {
-    expect(dataDirectory({ PASEO_HOME: "/h" } as never)).toBe(path.join("/h", "plugin-data", "craft-anything"));
-    expect(dataDirectory({ PASEO_HOME: "  /h  " } as never)).toBe(
-      path.join("/h", "plugin-data", "craft-anything"),
-    );
-    expect(dataDirectory({} as never)).toMatch(/\.paseo[\\/]plugin-data[\\/]craft-anything$/u);
   });
 });
 

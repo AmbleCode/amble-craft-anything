@@ -15,13 +15,13 @@ import { readStatus, resolveCli } from "./server/cli";
 import { inspectProject } from "./server/inspect";
 import { installCraftAnything, removeCraftAnything } from "./server/install";
 import { PanelManager } from "./server/panel";
-import { dataDirectory } from "./server/paths";
+import { dataDirectory, legacyDataDirectories, migrateLegacyData } from "./server/paths";
 
 async function workspaceDirectory(
-  paseo: PluginHandlerContext["paseo"],
+  amble: PluginHandlerContext["amble"],
   workspaceId: string,
 ): Promise<string> {
-  const workspace = paseo.workspaces.ref(workspaceId);
+  const workspace = amble.workspaces.ref(workspaceId);
   const directory = workspace.directory ?? (await workspace.refresh())?.workspaceDirectory ?? null;
   if (!directory) throw new Error("This workspace has no folder on this computer.");
   return directory;
@@ -41,17 +41,19 @@ function errorText(error: unknown): string {
 
 export default function contribute(server: PluginServerContext) {
   const root = dataDirectory();
+  // Earlier versions kept their data under the old home (~/.paseo); copy it over once.
+  migrateLegacyData(root, legacyDataDirectories());
   const panels = new PanelManager(root);
 
   async function runTool(
-    paseo: PluginHandlerContext["paseo"],
+    amble: PluginHandlerContext["amble"],
     workspaceId: string,
     tool: string,
     params: Record<string, unknown>,
     mode: "clean-room" | "deep" | "project",
     timeoutMs: number,
   ): Promise<unknown> {
-    const directory = await workspaceDirectory(paseo, workspaceId);
+    const directory = await workspaceDirectory(amble, workspaceId);
     const project = path.join(directory, "craft-anything.cany");
     const cli = await resolveCli(root);
     if (!cli) throw new Error("Install the Craft Anything panel first.");
@@ -85,30 +87,30 @@ export default function contribute(server: PluginServerContext) {
     return readStatus(root);
   });
 
-  server.handle(craftInspect, async ({ workspaceId, view }, { paseo }) => {
+  server.handle(craftInspect, async ({ workspaceId, view }, { amble }) => {
     // The directory comes from the host's own record of the workspace, never from the caller.
-    const directory = await workspaceDirectory(paseo, workspaceId);
+    const directory = await workspaceDirectory(amble, workspaceId);
     const cli = await resolveCli(root);
     if (!cli) throw new Error("Install the Craft Anything tools first.");
     return inspectProject({ cli: cli.path, workspaceDirectory: directory, view });
   });
 
-  server.handle(craftPanelEvents, async ({ workspaceId }, { paseo, push, signal }) => {
-    const directory = await workspaceDirectory(paseo, workspaceId);
+  server.handle(craftPanelEvents, async ({ workspaceId }, { amble, push, signal }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
     await panels.stream(workspaceId, directory, (frame) => void push(frame), signal);
   });
 
-  server.handle(craftPanelCommand, async ({ workspaceId, event }, { paseo }) => {
-    const directory = await workspaceDirectory(paseo, workspaceId);
+  server.handle(craftPanelCommand, async ({ workspaceId, event }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
     await panels.command(workspaceId, directory, event);
     return { ok: true as const };
   });
 
-  server.handle(getCraftAnythingProject, async ({ workspaceId }, { paseo }) => {
+  server.handle(getCraftAnythingProject, async ({ workspaceId }, { amble }) => {
     // Clean-room-safe read tools over the shared .cany project record; none look inside a target.
     // Run one at a time: every call also appends an entry to the project journal.
     const session = await runTool(
-      paseo,
+      amble,
       workspaceId,
       "core_session_show",
       {},
@@ -116,7 +118,7 @@ export default function contribute(server: PluginServerContext) {
       30_000,
     );
     const evidence = await runTool(
-      paseo,
+      amble,
       workspaceId,
       "core_evidence_show",
       { detail: "summary" },
@@ -124,7 +126,7 @@ export default function contribute(server: PluginServerContext) {
       30_000,
     );
     const unknowns = await runTool(
-      paseo,
+      amble,
       workspaceId,
       "core_unknowns_show",
       {},
@@ -132,7 +134,7 @@ export default function contribute(server: PluginServerContext) {
       30_000,
     );
     const investigation = await runTool(
-      paseo,
+      amble,
       workspaceId,
       "core_investigation_show",
       {},
@@ -145,12 +147,12 @@ export default function contribute(server: PluginServerContext) {
     };
   });
 
-  server.handle(openCraftAnythingTarget, async ({ workspaceId, path: target, mode }, { paseo }) => {
+  server.handle(openCraftAnythingTarget, async ({ workspaceId, path: target, mode }, { amble }) => {
     const isWeb = /^https?:\/\//iu.test(target);
     if (isWeb) {
       // Websites open as a visitor in Clean room; Deep mode adds reading the page's source.
       const result = await runTool(
-        paseo,
+        amble,
         workspaceId,
         "web_site_open",
         { url: target },
@@ -165,7 +167,7 @@ export default function contribute(server: PluginServerContext) {
       );
     }
     const result = await runTool(
-      paseo,
+      amble,
       workspaceId,
       "core_target_open",
       { path: target },
@@ -175,8 +177,8 @@ export default function contribute(server: PluginServerContext) {
     return { result };
   });
 
-  server.handle(runCraftAnythingTool, async ({ workspaceId, tool, params, mode }, { paseo }) => {
-    const result = await runTool(paseo, workspaceId, tool, params, mode, 120_000);
+  server.handle(runCraftAnythingTool, async ({ workspaceId, tool, params, mode }, { amble }) => {
+    const result = await runTool(amble, workspaceId, tool, params, mode, 120_000);
     return { result };
   });
 

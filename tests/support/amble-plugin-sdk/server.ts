@@ -3,8 +3,8 @@ import type { ZodType, output as ZodOutput } from "zod";
 import type { PluginRpcContract, PluginSubscriptionContract } from "./index";
 
 export interface PluginHandlerContext {
-  /** The host's handle on workspaces. The property name is the host's, not the add-on's. */
-  paseo: {
+  /** The host handle on workspaces (the host also passes the same object as `paseo`). */
+  amble: {
     workspaces: {
       ref(id: string): {
         directory?: string | null;

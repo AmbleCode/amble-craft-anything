@@ -41,10 +41,11 @@ describe("workspace agent tools and the --call-tool bridge", () => {
   let home: string;
   let workspace: string;
   let cliPath: string;
-  const previousHome = process.env.PASEO_HOME;
+  const saved: Record<string, string | undefined> = {};
+  const KEYS = ["AMBLE_HOME", "LYRE_HOME", "PASEO_HOME", "HOME", "USERPROFILE"];
   const mock = () => exec.current!;
 
-  const paseoFor = (directory: string | null, refreshed: string | null = null) => ({
+  const hostFor = (directory: string | null, refreshed: string | null = null) => ({
     workspaces: {
       ref: (id: string) => ({
         id,
@@ -64,12 +65,23 @@ describe("workspace agent tools and the --call-tool bridge", () => {
   beforeEach(async () => {
     home = await mkdtemp(path.join(tmpdir(), "craft-tools-home-"));
     workspace = await mkdtemp(path.join(tmpdir(), "craft-tools-ws-"));
-    process.env.PASEO_HOME = home;
+    for (const key of KEYS) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+    // A separate, empty user home so nothing is ever read from or copied out of the real one.
+    const user = await mkdtemp(path.join(tmpdir(), "craft-tools-user-"));
+    process.env.HOME = user;
+    process.env.USERPROFILE = user;
+    process.env.AMBLE_HOME = home;
     mock().reset();
   });
   afterEach(async () => {
-    if (previousHome === undefined) delete process.env.PASEO_HOME;
-    else process.env.PASEO_HOME = previousHome;
+    await rm(process.env.HOME!, { recursive: true, force: true });
+    for (const key of KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
     await rm(home, { recursive: true, force: true });
     await rm(workspace, { recursive: true, force: true });
   });
@@ -101,7 +113,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const { handlers, cleanup } = setup();
       const result = await handlers.get("run_craft_anything_tool")!(
         { workspaceId: "w1", tool: "core_session_show", params: { a: 1 }, mode: "project" },
-        { paseo: paseoFor(workspace) },
+        { amble: hostFor(workspace) },
       );
       expect(result).toEqual({ result: { ok: true, rows: [1, 2] } });
       expect(mock().calls).toHaveLength(1);
@@ -129,7 +141,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const { handlers, cleanup } = setup();
       await handlers.get("run_craft_anything_tool")!(
         { workspaceId: "w1", tool: "core_unknowns_show", params: {}, mode },
-        { paseo: paseoFor(workspace) },
+        { amble: hostFor(workspace) },
       );
       expect(mock().calls[0].args.slice(-2)).toEqual(["--mode", mode]);
       cleanup();
@@ -142,7 +154,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       await expect(
         handlers.get("run_craft_anything_tool")!(
           { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
-          { paseo: paseoFor(workspace) },
+          { amble: hostFor(workspace) },
         ),
       ).rejects.toThrow("plain failure");
       cleanup();
@@ -157,7 +169,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       await expect(
         handlers.get("run_craft_anything_tool")!(
           { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
-          { paseo: paseoFor(workspace) },
+          { amble: hostFor(workspace) },
         ),
       ).rejects.toThrow("nope");
       cleanup();
@@ -169,7 +181,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const call = () =>
         handlers.get("run_craft_anything_tool")!(
           { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
-          { paseo: paseoFor(workspace) },
+          { amble: hostFor(workspace) },
         );
       mock().respondWith(() => JSON.stringify({ error: { message: "nope", remediation: "Try x." } }));
       await expect(call()).rejects.toThrow("nope Try x.");
@@ -185,7 +197,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       await expect(
         handlers.get("run_craft_anything_tool")!(
           { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
-          { paseo: paseoFor(workspace) },
+          { amble: hostFor(workspace) },
         ),
       ).rejects.toThrow(SyntaxError);
       cleanup();
@@ -199,7 +211,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
         await expect(
           handlers.get("run_craft_anything_tool")!(
             { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
-            { paseo: paseoFor(workspace) },
+            { amble: hostFor(workspace) },
           ),
         ).rejects.toThrow("Install the Craft Anything panel first.");
       } finally {
@@ -214,13 +226,13 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const { handlers, cleanup } = setup();
       await handlers.get("run_craft_anything_tool")!(
         { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
-        { paseo: paseoFor(null, workspace) },
+        { amble: hostFor(null, workspace) },
       );
       expect(mock().calls[0].args[3]).toBe(path.join(workspace, "craft-anything.cany"));
       await expect(
         handlers.get("run_craft_anything_tool")!(
           { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
-          { paseo: paseoFor(null, null) },
+          { amble: hostFor(null, null) },
         ),
       ).rejects.toThrow("This workspace has no folder on this computer.");
       cleanup();
@@ -233,7 +245,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const { handlers, cleanup } = setup();
       const out = await handlers.get("open_craft_anything_target")!(
         { workspaceId: "w1", path: "https://example.com/app", mode: "clean-room" },
-        { paseo: paseoFor(workspace) },
+        { amble: hostFor(workspace) },
       );
       expect(out).toHaveProperty("result");
       const [call] = mock().calls;
@@ -251,7 +263,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       await expect(
         handlers.get("open_craft_anything_target")!(
           { workspaceId: "w1", path: "C:/Program Files/App", mode: "clean-room" },
-          { paseo: paseoFor(workspace) },
+          { amble: hostFor(workspace) },
         ),
       ).rejects.toThrow(/Clean room does not allow it/u);
       expect(mock().calls).toHaveLength(0);
@@ -263,7 +275,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const { handlers, cleanup } = setup();
       await handlers.get("open_craft_anything_target")!(
         { workspaceId: "w1", path: "/opt/app", mode: "deep" },
-        { paseo: paseoFor(workspace) },
+        { amble: hostFor(workspace) },
       );
       const [call] = mock().calls;
       expect(call.args[1]).toBe("core_target_open");
@@ -278,7 +290,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       await expect(
         handlers.get("open_craft_anything_target")!(
           { workspaceId: "w1", path: "file:///etc/passwd", mode: "clean-room" },
-          { paseo: paseoFor(workspace) },
+          { amble: hostFor(workspace) },
         ),
       ).rejects.toThrow(/Clean room/u);
       cleanup();
@@ -300,7 +312,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const { handlers, cleanup } = setup();
       const out = await handlers.get("get_craft_anything_project")!(
         { workspaceId: "w1" },
-        { paseo: paseoFor(workspace) },
+        { amble: hostFor(workspace) },
       );
       expect(mock().calls.map((call) => call.args[1])).toEqual([
         "core_session_show",
@@ -332,7 +344,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const { handlers, cleanup } = setup();
       const out = await handlers.get("craft.inspect")!(
         { workspaceId: "w1", view: "overview" },
-        { paseo: paseoFor(workspace) },
+        { amble: hostFor(workspace) },
       );
       expect(out).toEqual({ exists: false, data: null });
       expect(mock().calls).toHaveLength(0);
@@ -347,7 +359,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       const { handlers, cleanup } = setup();
       const out = await handlers.get("craft.inspect")!(
         { workspaceId: "w1", view: "journal" },
-        { paseo: paseoFor(workspace) },
+        { amble: hostFor(workspace) },
       );
       expect(out).toEqual({ exists: true, data: { sessions: 2 } });
       expect(mock().calls[0].args[1]).toBe("core_journal_read");
@@ -363,12 +375,28 @@ describe("workspace agent tools and the --call-tool bridge", () => {
         await expect(
           handlers.get("craft.inspect")!(
             { workspaceId: "w1", view: "overview" },
-            { paseo: paseoFor(workspace) },
+            { amble: hostFor(workspace) },
           ),
         ).rejects.toThrow("Install the Craft Anything tools first.");
       } finally {
         process.env.PATH = savedPath;
       }
+      cleanup();
+    });
+  });
+
+  describe("data from the old Paseo-named home", () => {
+    it("is copied to the host's plugin-data folder when the add-on starts, and the old copy stays", async () => {
+      const legacy = path.join(process.env.HOME!, ".paseo", "plugin-data", "craft-anything", "0.2.7");
+      await mkdir(legacy, { recursive: true });
+      await writeFile(path.join(legacy, cliFileName(process.platform)), "old binary");
+      const { handlers, cleanup } = setup();
+      mock().respondWith(() => `craft-anything-panel ${CRAFT_ANYTHING_VERSION}\n`);
+      const status = await handlers.get("craft.status")!({}, {});
+      expect(status.path).toBe(
+        path.join(home, "plugin-data", "craft-anything", "0.2.7", cliFileName(process.platform)),
+      );
+      expect((await stat(path.join(legacy, cliFileName(process.platform)))).isFile()).toBe(true);
       cleanup();
     });
   });
