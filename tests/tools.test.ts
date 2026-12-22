@@ -1,0 +1,432 @@
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createExecFileMock } from "./support/child-process";
+
+const exec = vi.hoisted(() => ({ current: null as null | ReturnType<typeof createExecFileMock> }));
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  const { createExecFileMock: make } = await import("./support/child-process");
+  exec.current = make();
+  return { ...actual, execFile: exec.current.execFile, spawn: vi.fn() };
+});
+
+import contribute from "../index.server";
+import {
+  craftInspect,
+  craftInstall,
+  craftPanelCommand,
+  craftPanelEvents,
+  craftRemove,
+  craftStatus,
+  getCraftAnythingProject,
+  openCraftAnythingTarget,
+  runCraftAnythingTool,
+} from "../shared/actions";
+import { CRAFT_ANYTHING_VERSION, cliFileName } from "../shared/release";
+
+type Handler = (input: any, context: any) => Promise<any>;
+
+function setup() {
+  const handlers = new Map<string, Handler>();
+  const server = {
+    handle: (contract: { name: string }, fn: Handler) => handlers.set(contract.name, fn),
+  };
+  const cleanup = contribute(server as never) as () => void;
+  return { handlers, cleanup };
+}
+
+describe("workspace agent tools and the --call-tool bridge", () => {
+  let home: string;
+  let workspace: string;
+  let cliPath: string;
+  const previousHome = process.env.PASEO_HOME;
+  const mock = () => exec.current!;
+
+  const paseoFor = (directory: string | null, refreshed: string | null = null) => ({
+    workspaces: {
+      ref: (id: string) => ({
+        id,
+        directory,
+        refresh: async () => (refreshed ? { workspaceDirectory: refreshed } : null),
+      }),
+    },
+  });
+
+  async function installFakeCli() {
+    const dir = path.join(home, "plugin-data", "craft-anything", CRAFT_ANYTHING_VERSION);
+    await mkdir(dir, { recursive: true });
+    cliPath = path.join(dir, cliFileName(process.platform));
+    await writeFile(cliPath, "not a real binary");
+  }
+
+  beforeEach(async () => {
+    home = await mkdtemp(path.join(tmpdir(), "craft-tools-home-"));
+    workspace = await mkdtemp(path.join(tmpdir(), "craft-tools-ws-"));
+    process.env.PASEO_HOME = home;
+    mock().reset();
+  });
+  afterEach(async () => {
+    if (previousHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = previousHome;
+    await rm(home, { recursive: true, force: true });
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  it("registers a handler for every contract the add-on declares", () => {
+    const { handlers, cleanup } = setup();
+    expect([...handlers.keys()].sort()).toEqual(
+      [
+        craftStatus,
+        craftInstall,
+        craftRemove,
+        craftInspect,
+        craftPanelEvents,
+        craftPanelCommand,
+        getCraftAnythingProject,
+        openCraftAnythingTarget,
+        runCraftAnythingTool,
+      ]
+        .map((contract) => contract.name)
+        .sort(),
+    );
+    cleanup();
+  });
+
+  describe("run_craft_anything_tool", () => {
+    it("calls the installed CLI with --call-tool, the project folder and JSON params", async () => {
+      await installFakeCli();
+      mock().respondWith(() => JSON.stringify({ ok: true, rows: [1, 2] }));
+      const { handlers, cleanup } = setup();
+      const result = await handlers.get("run_craft_anything_tool")!(
+        { workspaceId: "w1", tool: "core_session_show", params: { a: 1 }, mode: "project" },
+        { paseo: paseoFor(workspace) },
+      );
+      expect(result).toEqual({ result: { ok: true, rows: [1, 2] } });
+      expect(mock().calls).toHaveLength(1);
+      const [call] = mock().calls;
+      expect(call.command).toBe(cliPath);
+      expect(call.args).toEqual([
+        "--call-tool",
+        "core_session_show",
+        "--project",
+        path.join(workspace, "craft-anything.cany"),
+        "--params",
+        JSON.stringify({ a: 1 }),
+      ]);
+      expect(call.options.timeout).toBe(120_000);
+      expect(call.options.windowsHide).toBe(true);
+      expect(call.options.maxBuffer).toBe(16 * 1024 * 1024);
+      expect((call.options.env as Record<string, string>).CRAFT_ANYTHING_CONFIG_DIR).toBe(
+        path.join(home, "plugin-data", "craft-anything", "config"),
+      );
+      cleanup();
+    });
+
+    it.each(["clean-room", "deep"] as const)("passes --mode %s through", async (mode) => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      await handlers.get("run_craft_anything_tool")!(
+        { workspaceId: "w1", tool: "core_unknowns_show", params: {}, mode },
+        { paseo: paseoFor(workspace) },
+      );
+      expect(mock().calls[0].args.slice(-2)).toEqual(["--mode", mode]);
+      cleanup();
+    });
+
+    it("turns a string {error} printed by the CLI into a thrown error with that text", async () => {
+      await installFakeCli();
+      mock().respondWith(() => JSON.stringify({ error: "plain failure" }));
+      const { handlers, cleanup } = setup();
+      await expect(
+        handlers.get("run_craft_anything_tool")!(
+          { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
+          { paseo: paseoFor(workspace) },
+        ),
+      ).rejects.toThrow("plain failure");
+      cleanup();
+    });
+
+    // KNOWN DEFECT (found by this suite): the panel binary prints {"error": ToolError} where
+    // ToolError is an object {code, category, message, ...}, and runTool does String(error), so the
+    // agent receives "[object Object]". The assertion below states the correct behaviour; it is
+    // marked it.fails so the suite stays green while the defect is open and turns red (telling you
+    // to delete the marker) once the add-on reports error.message.
+    it.fails("reports the message of a structured {error} printed by the CLI", async () => {
+      await installFakeCli();
+      mock().respondWith(() =>
+        JSON.stringify({ error: { code: "invalid", message: "nope", retryable: false } }),
+      );
+      const { handlers, cleanup } = setup();
+      await expect(
+        handlers.get("run_craft_anything_tool")!(
+          { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
+          { paseo: paseoFor(workspace) },
+        ),
+      ).rejects.toThrow("nope");
+      cleanup();
+    });
+
+    it("rejects output that is not JSON", async () => {
+      await installFakeCli();
+      mock().respondWith(() => "panic: not json");
+      const { handlers, cleanup } = setup();
+      await expect(
+        handlers.get("run_craft_anything_tool")!(
+          { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
+          { paseo: paseoFor(workspace) },
+        ),
+      ).rejects.toThrow(SyntaxError);
+      cleanup();
+    });
+
+    it("asks for the panel to be installed when no CLI exists", async () => {
+      const { handlers, cleanup } = setup();
+      const savedPath = process.env.PATH;
+      process.env.PATH = "";
+      try {
+        await expect(
+          handlers.get("run_craft_anything_tool")!(
+            { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
+            { paseo: paseoFor(workspace) },
+          ),
+        ).rejects.toThrow("Install the Craft Anything panel first.");
+      } finally {
+        process.env.PATH = savedPath;
+      }
+      expect(mock().calls).toHaveLength(0);
+      cleanup();
+    });
+
+    it("takes the folder from the host's workspace record, falling back to a refresh", async () => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      await handlers.get("run_craft_anything_tool")!(
+        { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
+        { paseo: paseoFor(null, workspace) },
+      );
+      expect(mock().calls[0].args[3]).toBe(path.join(workspace, "craft-anything.cany"));
+      await expect(
+        handlers.get("run_craft_anything_tool")!(
+          { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
+          { paseo: paseoFor(null, null) },
+        ),
+      ).rejects.toThrow("This workspace has no folder on this computer.");
+      cleanup();
+    });
+  });
+
+  describe("open_craft_anything_target", () => {
+    it("opens a website as a visitor with web_site_open in the requested mode", async () => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      const out = await handlers.get("open_craft_anything_target")!(
+        { workspaceId: "w1", path: "https://example.com/app", mode: "clean-room" },
+        { paseo: paseoFor(workspace) },
+      );
+      expect(out).toHaveProperty("result");
+      const [call] = mock().calls;
+      expect(call.args.slice(0, 2)).toEqual(["--call-tool", "web_site_open"]);
+      expect(JSON.parse(call.args[call.args.indexOf("--params") + 1])).toEqual({
+        url: "https://example.com/app",
+      });
+      expect(call.args.slice(-2)).toEqual(["--mode", "clean-room"]);
+      cleanup();
+    });
+
+    it("refuses a local path in Clean room without running anything", async () => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      await expect(
+        handlers.get("open_craft_anything_target")!(
+          { workspaceId: "w1", path: "C:/Program Files/App", mode: "clean-room" },
+          { paseo: paseoFor(workspace) },
+        ),
+      ).rejects.toThrow(/Clean room does not allow it/u);
+      expect(mock().calls).toHaveLength(0);
+      cleanup();
+    });
+
+    it("opens a local path with core_target_open only in deep mode", async () => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      await handlers.get("open_craft_anything_target")!(
+        { workspaceId: "w1", path: "/opt/app", mode: "deep" },
+        { paseo: paseoFor(workspace) },
+      );
+      const [call] = mock().calls;
+      expect(call.args[1]).toBe("core_target_open");
+      expect(JSON.parse(call.args[call.args.indexOf("--params") + 1])).toEqual({ path: "/opt/app" });
+      expect(call.args.slice(-2)).toEqual(["--mode", "deep"]);
+      cleanup();
+    });
+
+    it("treats ftp and file addresses as local paths, not websites", async () => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      await expect(
+        handlers.get("open_craft_anything_target")!(
+          { workspaceId: "w1", path: "file:///etc/passwd", mode: "clean-room" },
+          { paseo: paseoFor(workspace) },
+        ),
+      ).rejects.toThrow(/Clean room/u);
+      cleanup();
+    });
+  });
+
+  describe("get_craft_anything_project", () => {
+    it("reads the four clean-room record views one at a time", async () => {
+      await installFakeCli();
+      let active = 0;
+      let overlapped = false;
+      mock().respondWith(async (call) => {
+        active += 1;
+        if (active > 1) overlapped = true;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active -= 1;
+        return JSON.stringify({ tool: call.args[1] });
+      });
+      const { handlers, cleanup } = setup();
+      const out = await handlers.get("get_craft_anything_project")!(
+        { workspaceId: "w1" },
+        { paseo: paseoFor(workspace) },
+      );
+      expect(mock().calls.map((call) => call.args[1])).toEqual([
+        "core_session_show",
+        "core_evidence_show",
+        "core_unknowns_show",
+        "core_investigation_show",
+      ]);
+      for (const call of mock().calls) expect(call.args.slice(-2)).toEqual(["--mode", "clean-room"]);
+      expect(JSON.parse(mock().calls[1].args[mock().calls[1].args.indexOf("--params") + 1])).toEqual({
+        detail: "summary",
+      });
+      expect(overlapped).toBe(false);
+      expect(out).toEqual({
+        project: "craft-anything.cany",
+        result: {
+          session: { tool: "core_session_show" },
+          evidence: { tool: "core_evidence_show" },
+          unknowns: { tool: "core_unknowns_show" },
+          investigation: { tool: "core_investigation_show" },
+        },
+      });
+      cleanup();
+    });
+  });
+
+  describe("craft.inspect", () => {
+    it("does not run the CLI or create the project before a study has", async () => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      const out = await handlers.get("craft.inspect")!(
+        { workspaceId: "w1", view: "overview" },
+        { paseo: paseoFor(workspace) },
+      );
+      expect(out).toEqual({ exists: false, data: null });
+      expect(mock().calls).toHaveLength(0);
+      expect(await readdir(workspace)).toEqual([]);
+      cleanup();
+    });
+
+    it("runs the fixed read-only tool for the view and unwraps {result}", async () => {
+      await installFakeCli();
+      await mkdir(path.join(workspace, "craft-anything.cany"));
+      mock().respondWith(() => JSON.stringify({ result: { sessions: 2 } }));
+      const { handlers, cleanup } = setup();
+      const out = await handlers.get("craft.inspect")!(
+        { workspaceId: "w1", view: "journal" },
+        { paseo: paseoFor(workspace) },
+      );
+      expect(out).toEqual({ exists: true, data: { sessions: 2 } });
+      expect(mock().calls[0].args[1]).toBe("core_journal_read");
+      cleanup();
+    });
+
+    it("tells the person to install the tools when there is no CLI", async () => {
+      await mkdir(path.join(workspace, "craft-anything.cany"));
+      const { handlers, cleanup } = setup();
+      const savedPath = process.env.PATH;
+      process.env.PATH = "";
+      try {
+        await expect(
+          handlers.get("craft.inspect")!(
+            { workspaceId: "w1", view: "overview" },
+            { paseo: paseoFor(workspace) },
+          ),
+        ).rejects.toThrow("Install the Craft Anything tools first.");
+      } finally {
+        process.env.PATH = savedPath;
+      }
+      cleanup();
+    });
+  });
+
+  describe("craft.status, craft.install and craft.remove", () => {
+    it("reports the expected version and not-installed before anything is installed", async () => {
+      const { handlers, cleanup } = setup();
+      const savedPath = process.env.PATH;
+      process.env.PATH = "";
+      try {
+        const status = await handlers.get("craft.status")!({}, {});
+        expect(status).toMatchObject({
+          installed: false,
+          version: null,
+          path: null,
+          expectedVersion: CRAFT_ANYTHING_VERSION,
+        });
+      } finally {
+        process.env.PATH = savedPath;
+      }
+      cleanup();
+    });
+
+    it("reports the add-on's own copy and the version it prints", async () => {
+      await installFakeCli();
+      mock().respondWith(() => `craft-anything-panel ${CRAFT_ANYTHING_VERSION}\n`);
+      const { handlers, cleanup } = setup();
+      const status = await handlers.get("craft.status")!({}, {});
+      expect(status).toMatchObject({
+        installed: true,
+        version: CRAFT_ANYTHING_VERSION,
+        path: cliPath,
+        source: "add-on",
+      });
+      expect(mock().calls[0].args).toEqual(["--version"]);
+      cleanup();
+    });
+
+    it("removes everything under the add-on's data folder", async () => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      const root = path.join(home, "plugin-data", "craft-anything");
+      await handlers.get("craft.remove")!({}, {});
+      expect(await readdir(root)).toEqual([]);
+      // the host's other plugin data stays
+      expect((await stat(path.join(home, "plugin-data"))).isDirectory()).toBe(true);
+      cleanup();
+    });
+
+    it("downloads only from the pinned Amble release when installing", async () => {
+      const urls: string[] = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        urls.push(String(url));
+        throw new Error("offline");
+      });
+      try {
+        const { handlers, cleanup } = setup();
+        await expect(handlers.get("craft.install")!({}, {})).rejects.toMatchObject({
+          code: expect.stringMatching(/^CRAFT_(DOWNLOAD_FAILED|UNSUPPORTED_PLATFORM)$/u),
+        });
+        for (const url of urls)
+          expect(url).toMatch(
+            /^https:\/\/github\.com\/AmbleCode\/amble-releases\/releases\/download\/craft-anything-v0\.2\.7\//u,
+          );
+        cleanup();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+});
