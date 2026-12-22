@@ -25,6 +25,7 @@ import {
   craftStatus,
   type CraftStatus,
 } from "../shared/actions";
+import { agentChoices } from "../shared/agents";
 import { buildCraftPrompt, type CraftKind } from "../shared/prompt";
 import { craftSettings } from "../shared/settings";
 import { Inspector } from "./inspector";
@@ -201,9 +202,7 @@ function Start({
       .snapshot()
       .then(({ entries }) => {
         if (!live) return undefined;
-        const usable = entries
-          .filter((entry) => entry.enabled && entry.status === "ready")
-          .map((entry) => ({ label: String(entry.provider), value: String(entry.provider) }));
+        const usable = agentChoices(entries);
         setProviders(usable);
         setProvider((current) => current || usable[0]?.value || "");
         return undefined;
@@ -229,7 +228,7 @@ function Start({
       setRequest("");
       setMessage("Started. Open the new agent to follow along and answer its questions.");
     } catch (e) {
-      setFailure(errorText(e));
+      setFailure(`Couldn't start the project: ${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -244,7 +243,7 @@ function Start({
   );
   let actionHint: string | undefined = message ?? undefined;
   if (!ready) actionHint = "Install the tools below first.";
-  else if (!request.trim()) actionHint = "Describe what you want to build.";
+  else if (!message && !request.trim()) actionHint = "Describe what you want to build.";
   const disabled = busy || !ready || !provider || !request.trim();
   return (
     <SettingsCard>
@@ -276,7 +275,9 @@ function Start({
       <SettingsSelect
         label="Agent"
         hint={
-          providers.length ? undefined : "No connected agent is ready. Connect one in Settings."
+          providers.length
+            ? undefined
+            : "No ready agent can use these tools (it needs a model and MCP support). Check Settings."
         }
         value={provider}
         options={providers}
@@ -404,7 +405,7 @@ export function CraftPanel({ workspaceId, theme }: PluginWorkspacePanelProps) {
   return (
     <ScrollView>
       <View style={styles.stack}>
-        <Text style={styles.intro}>
+        <Text style={[styles.intro, { color: theme.colors.foregroundMuted }]}>
           Study how a website, app or game works, then have your connected agent build your own
           version. Use it only on software you own or may examine.
         </Text>
@@ -421,7 +422,7 @@ export function CraftPanel({ workspaceId, theme }: PluginWorkspacePanelProps) {
           onPress={toggleOptions}
           style={styles.disclosure}
         >
-          <Text style={styles.disclosureText}>
+          <Text style={[styles.disclosureText, { color: theme.colors.foreground }]}>
             {showOptions ? "Hide advanced" : "Show advanced"}
           </Text>
         </Pressable>
