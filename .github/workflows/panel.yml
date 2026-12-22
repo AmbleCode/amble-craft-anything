@@ -1,0 +1,142 @@
+name: Panel binaries
+
+# Builds the panel and its command-line tool from the pinned upstream source for every supported
+# platform and keeps the archives and checksums as workflow artifacts. It publishes and tags
+# nothing: the owner attaches the archives to a release and pins their SHA-256 values in
+# shared/release.ts. Uses no secrets.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/panel.yml"
+      - "tools/panel/**"
+      - "UPSTREAM.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-2022 }
+          - { name: windows-arm64, os: windows-11-arm }
+          - { name: macos-x64, os: macos-15, target: x86_64-apple-darwin }
+          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install Linux UI system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libgtk-3-dev mesa-vulkan-drivers libvulkan1
+      - name: Install stable Rust
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if [[ -n "$TARGET" ]]; then rustup target add "$TARGET"; fi
+          rustc --version
+      - name: Fetch the pinned upstream baseline
+        run: |
+          node scripts/sync-upstream.mjs
+          node scripts/sync-upstream.mjs --check
+      - name: Build and package
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          temp="$(node -p "process.env.RUNNER_TEMP.replaceAll('\\\\', '/')")"
+          suffix=""
+          [[ "$RUNNER_OS" == Windows ]] && suffix=".exe"
+          node tools/panel/build.mjs --work "$temp/tree" ${TARGET:+--target "$TARGET"} \
+            --out "$temp/pkg/craft-anything-panel$suffix"
+          mkdir -p "$temp/dist"
+          # macOS binaries are joined into one universal archive by the next job.
+          [[ "$RUNNER_OS" == macOS ]] && exit 0
+          cd "$temp/pkg"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            asset="craft-anything-panel-$version-$NAME.zip"
+            7z a -tzip "../dist/$asset" ./* > /dev/null
+          else
+            asset="craft-anything-panel-$version-$NAME.tar.gz"
+            tar -czf "../dist/$asset" ./*
+          fi
+          cd ../dist && sha256sum "$asset" | tee "$asset.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'macOS'
+        with:
+          name: macbin-${{ matrix.name }}
+          path: ${{ runner.temp }}/pkg
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os != 'macOS'
+        with:
+          name: panel-${{ matrix.name }}
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  macos-universal:
+    name: macos-universal
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macbin-macos-x64
+          path: x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macbin-macos-arm64
+          path: arm64
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: addon
+          persist-credentials: false
+      - name: Join and package
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./addon/package.json').version")"
+          mkdir -p pkg dist
+          for name in craft-anything-panel craft-anything-cli; do
+            lipo -create -output "pkg/$name" "x64/$name" "arm64/$name"
+            chmod +x "pkg/$name"
+          done
+          asset="craft-anything-panel-$version-macos-universal.zip"
+          ditto -c -k pkg "dist/$asset"
+          cd dist && shasum -a 256 "$asset" | tee "$asset.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel-macos-universal
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
