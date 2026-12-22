@@ -3,6 +3,8 @@ import path from "node:path";
 import readline from "node:readline";
 import type { z } from "zod";
 import { panelFrame, type PanelInputEvent } from "../shared/actions";
+import { startAgentBridge, type AgentBridge, type BridgeHost } from "./agent-bridge";
+import { readAgent } from "./agent-choice";
 import { resolveCli } from "./cli";
 
 type Frame = z.infer<typeof panelFrame>;
@@ -13,22 +15,48 @@ interface Session {
   closed: boolean;
   lastFrame: Frame | null;
   closeWaiters: Set<() => void>;
+  bridge?: AgentBridge | null;
 }
 
 export class PanelManager {
   private readonly sessions = new Map<string, Session>();
+  private readonly starting = new Map<string, Promise<void>>();
 
   constructor(private readonly root: string) {}
 
-  private async spawnSession(directory: string): Promise<Session> {
+  private async spawnSession(directory: string, host?: BridgeHost): Promise<Session> {
     const binary = await resolveCli(this.root);
     if (!binary) throw new Error("Install the Craft Anything panel first.");
     const project = path.join(directory, "craft-anything.cany");
+    const bridge: AgentBridge | null = host
+      ? await startAgentBridge({ host, selection: () => readAgent(this.root) })
+      : null;
     const child = spawn(
       binary.path,
-      ["--project", project, "--width", "1280", "--height", "820", "--scale", "1"],
+      [
+        "--project",
+        project,
+        // What gets built stays inside the workspace, unless the person picked another folder.
+        "--projects-dir",
+        path.join(directory, "craft-anything"),
+        "--width",
+        "1280",
+        "--height",
+        "820",
+        "--scale",
+        "1",
+      ],
       {
-        env: { ...process.env, CRAFT_ANYTHING_CONFIG_DIR: path.join(this.root, "config") },
+        env: {
+          ...process.env,
+          CRAFT_ANYTHING_CONFIG_DIR: path.join(this.root, "config"),
+          ...(bridge
+            ? {
+                AMBLE_CRAFT_BRIDGE_PORT: String(bridge.port),
+                AMBLE_CRAFT_BRIDGE_TOKEN: bridge.token,
+              }
+            : {}),
+        },
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
       },
@@ -61,6 +89,7 @@ export class PanelManager {
     const finish = () => {
       if (session.closed) return;
       session.closed = true;
+      void bridge?.close();
       if (stderr.trim()) console.warn(`[craft-anything-panel] ${stderr.trim()}`);
       for (const waiter of session.closeWaiters) waiter();
       session.closeWaiters.clear();
@@ -71,25 +100,39 @@ export class PanelManager {
       stderr = `${stderr}\n${error.message}`;
       finish();
     });
+    session.bridge = bridge;
     return session;
   }
 
-  async ensure(workspaceId: string, directory: string): Promise<void> {
+  async ensure(workspaceId: string, directory: string, host?: BridgeHost): Promise<void> {
     const existing = this.sessions.get(workspaceId);
     if (existing && !existing.closed) return;
-    this.sessions.delete(workspaceId);
-    this.sessions.set(workspaceId, await this.spawnSession(directory));
+    // The stream and the first resize arrive together; they must share one process.
+    let starting = this.starting.get(workspaceId);
+    if (!starting) {
+      this.sessions.delete(workspaceId);
+      starting = this.spawnSession(directory, host)
+        .then((session) => void this.sessions.set(workspaceId, session))
+        .finally(() => this.starting.delete(workspaceId));
+      this.starting.set(workspaceId, starting);
+    }
+    await starting;
   }
 
-  private async live(workspaceId: string, directory: string): Promise<Session> {
-    await this.ensure(workspaceId, directory);
+  private async live(workspaceId: string, directory: string, host?: BridgeHost): Promise<Session> {
+    await this.ensure(workspaceId, directory, host);
     const session = this.sessions.get(workspaceId);
     if (!session) throw new Error("The Craft Anything panel did not start.");
     return session;
   }
 
-  async command(workspaceId: string, directory: string, event: PanelInputEvent): Promise<void> {
-    const session = await this.live(workspaceId, directory);
+  async command(
+    workspaceId: string,
+    directory: string,
+    event: PanelInputEvent,
+    host?: BridgeHost,
+  ): Promise<void> {
+    const session = await this.live(workspaceId, directory, host);
     if (session.closed) throw new Error("The Craft Anything panel stopped. Reopen the panel.");
     const line =
       event.kind === "resize"
@@ -105,8 +148,9 @@ export class PanelManager {
     directory: string,
     send: (frame: Frame) => void,
     signal: AbortSignal,
+    host?: BridgeHost,
   ): Promise<void> {
-    const session = await this.live(workspaceId, directory);
+    const session = await this.live(workspaceId, directory, host);
     if (session.lastFrame) send(session.lastFrame);
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -131,6 +175,7 @@ export class PanelManager {
         // already gone
       }
       session.process.kill();
+      void session.bridge?.close();
     }
     this.sessions.clear();
   }

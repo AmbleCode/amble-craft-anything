@@ -28,6 +28,13 @@ fn main() {
         println!("craft-anything-panel {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if args.first().is_some_and(|a| a == "acp") {
+        if let Err(error) = relay_agent() {
+            eprintln!("craft-anything-panel acp: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Some(tool) = value("--call-tool") {
         let code = call_tool(
             &tool,
@@ -41,7 +48,8 @@ fn main() {
     let width = value("--width").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1280.0);
     let height = value("--height").and_then(|v| v.parse::<f32>().ok()).unwrap_or(820.0);
     let scale = value("--scale").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
-    if let Err(error) = run_panel(project, width, height, scale) {
+    let projects = value("--projects-dir").map(PathBuf::from);
+    if let Err(error) = run_panel(project, projects, width, height, scale) {
         eprintln!("craft-anything-panel: {error}");
         std::process::exit(1);
     }
@@ -90,11 +98,57 @@ fn call_tool(tool: &str, project: Option<PathBuf>, params: Option<String>, mode:
     }
 }
 
-fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> Result<(), String> {
+/// Upstream starts this as its "Amble agent": stdio is passed to the add-on, which answers the
+/// Agent Client Protocol with an ordinary Amble agent.
+fn relay_agent() -> Result<(), String> {
+    let port: u16 = std::env::var("AMBLE_CRAFT_BRIDGE_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .ok_or("Open the Craft Anything panel in Amble to build.")?;
+    let token = std::env::var("AMBLE_CRAFT_BRIDGE_TOKEN").map_err(|e| e.to_string())?;
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    writeln!(socket, "{token}").map_err(|e| e.to_string())?;
+    let mut upload = socket.try_clone().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut upload);
+        let _ = upload.shutdown(std::net::Shutdown::Write);
+    });
+    let mut out = std::io::stdout();
+    let mut reader = std::io::BufReader::new(socket);
+    let mut line = String::new();
+    while reader.read_line(&mut line).map_err(|e| e.to_string())? > 0 {
+        out.write_all(line.as_bytes()).and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+        line.clear();
+    }
+    Ok(())
+}
+
+/// Saved settings with the one AI the panel has: an Amble agent, reached through `acp` above.
+fn panel_session(project: Option<PathBuf>, projects: Option<PathBuf>, config_dir: &std::path::Path) -> Result<Session, String> {
+    let mut settings = Settings::saved_in(config_dir).unwrap_or_default();
+    settings.first_run_done = true;
+    if settings.projects_dir.is_none() {
+        settings.projects_dir = projects;
+    }
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let ai = format!(
+        "[[backends]]\nname = \"Amble agent\"\nkind = \"agent_cli\"\nmodel = \"amble\"\ncommand = {}\nacp = true\n[roles]\nbuilder = \"Amble agent\"\nlead = \"Amble agent\"\n",
+        serde_json::to_string(&program.to_string_lossy()).map_err(|e| e.to_string())?
+    );
+    settings.ai = toml::from_str(&ai).map_err(|e| e.to_string())?;
+    let mut session = Session::new(settings);
+    if let Some(root) = project {
+        let opened = if root.exists() { Project::open(&root) } else { Project::create(&root, "Craft Anything", Purpose::default()) };
+        session.open_project(opened.map_err(|e| e.message)?).map_err(|e| e.message)?;
+    }
+    Ok(session)
+}
+
+fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, height: f32, scale: f32) -> Result<(), String> {
     let config_dir = std::env::var_os("CRAFT_ANYTHING_CONFIG_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("craft-anything-panel"));
-    let session = session(project, config_dir, None)?;
+    let session = panel_session(project, projects, &config_dir)?;
     let engine = Engine::shared(session, Vec::new());
     let hub = Arc::new(AiHub::new(engine.clone()));
     let mut size = Size { width, height, scale };
@@ -109,7 +163,7 @@ fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> R
         .wgpu()
         .build_eframe(move |_cc| {
             let mut app = CraftApp::new(engine, hub);
-            app.persist = false;
+            app.persist = true;
             app.headless = false;
             app
         });

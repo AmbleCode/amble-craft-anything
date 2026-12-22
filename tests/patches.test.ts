@@ -20,9 +20,10 @@ describe("tools/panel/patches.mjs against the pinned upstream", () => {
   let work: string;
   beforeEach(async () => {
     work = await mkdtemp(path.join(tmpdir(), "craft-patches-"));
-    await cp(path.join(upstream, "crates", "ui-egui", "src"), path.join(work, "crates", "ui-egui", "src"), {
-      recursive: true,
-    });
+    for (const crate of ["ui-egui", "ai"])
+      await cp(path.join(upstream, "crates", crate, "src"), path.join(work, "crates", crate, "src"), {
+        recursive: true,
+      });
   });
   afterEach(() => rm(work, { recursive: true, force: true }));
 
@@ -58,7 +59,7 @@ describe("tools/panel/patches.mjs against the pinned upstream", () => {
     const source = await readFile(path.join(addon, "tools", "panel", "patches.mjs"), "utf8");
     // one recorded anchor per replace(...) call in the source
     const calls = source.split("\n").filter((line) => /^\s{2}replace\(\s*$/u.test(line)).length;
-    expect(calls).toBeGreaterThanOrEqual(9);
+    expect(calls).toBeGreaterThanOrEqual(4);
     expect(anchors.length).toBe(calls);
     for (const entry of anchors)
       expect(entry.occurrences, `anchor appears ${entry.occurrences}x: ${entry.anchor.slice(0, 70)}`).toBe(1);
@@ -66,24 +67,13 @@ describe("tools/panel/patches.mjs against the pinned upstream", () => {
 
   it("changes the tree in the documented ways", async () => {
     await applyRecording(work);
-    const ui = (name: string) => readFile(path.join(work, "crates", "ui-egui", "src", name), "utf8");
-    const lib = await ui("lib.rs");
-    expect(lib).toContain("settings.first_run_done = true;");
-    expect(lib).toContain("craft_anything_engine::Mode::Experienced");
-    expect(lib).toContain("if false {");
-    const state = await ui("state.rs");
-    expect(state).toContain("screen: Screen::Workbench,");
-    expect(state).toContain("bottom: BottomTab::Jobs,");
-    const settings = await ui("settings_ui.rs");
-    expect(settings).not.toContain('(SettingsTab::Ai, "bot", "AI")');
-    expect(settings).not.toContain('(SettingsTab::Builds, "hammer", "Builds")');
-    const bench = await ui("workbench.rs");
-    expect(bench).toContain('let tabs = vec![("activity", jobs_title.as_str()), ("terminal", "Log")];');
-    expect(bench).not.toContain('("bot", "Agent")');
-    const title = await ui("titlebar.rs");
-    expect(title).toContain('"Amble Craft Anything"');
-    expect(title).toContain("Since Amble Craft Anything opened.");
-    expect(title).not.toContain("app_icon(22.0");
+    const read = (file: string) => readFile(path.join(work, "crates", file), "utf8");
+    expect(await read("ui-egui/src/lib.rs")).toContain("settings.first_run_done = true;");
+    expect(await read("ui-egui/src/settings_ui.rs")).not.toContain('(SettingsTab::Ai, "bot", "AI")');
+    expect(await read("ui-egui/src/settings_ui.rs")).toContain("(SettingsTab::Builds,");
+    expect(await read("ui-egui/src/state.rs")).toContain("Screen::Home");
+    expect(await read("ai/src/cli_agents/acp.rs")).toContain('("amble", &["acp"]),');
+    expect(await read("ai/src/cli_agents/mod.rs")).toContain('"Amble agent"');
   });
 
   it("fails loudly when an anchor is gone, so an upstream bump cannot slip through", async () => {

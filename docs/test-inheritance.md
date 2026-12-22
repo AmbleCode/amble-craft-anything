@@ -8,10 +8,10 @@ not, and why.
 
 `tools/panel/build.mjs` copies the pinned upstream tree (`upstream/`, see `UPSTREAM.md`), then:
 
-1. replaces `crates/ai` with `tools/panel/overrides/ai` (type-only, no network, no agent loop),
+1. draws Amble's mark over the unlicensed app icon,
 2. adds `apps/craft-anything-panel` from `tools/panel/overrides/panel`,
 3. applies the reviewed string replacements in `tools/panel/patches.mjs`,
-4. builds `craft-anything-panel`.
+4. builds `craft-anything-panel` and `craft-anything-cli`.
 
 `scripts/prepare-amble-tree.mjs` performs the same steps without running cargo, so the inherited
 tests run against exactly that layout. `tests/build-layout.test.ts` fails if `build.mjs` and the
@@ -54,7 +54,7 @@ some are `#[cfg(...)]`-gated to other platforms, and some are marked `#[ignore]`
 | craft-anything-mcp | no | 36 | 0 | The tool surface; not linked into the panel, but it defines the tool ids the bridge calls |
 | craft-anything-formats | yes | 2,112 | 10 | File format readers (the largest suite) |
 | craft-anything-engine | yes | 1,033 | 14 | Core engine: sessions, tools, approvals |
-| craft-anything-ai (override) | yes | 4 | 0 | Upstream's own tests vanish with its code; only the Amble-first Rust tests in `tests/rust/ai` run |
+| craft-anything-ai | yes | - | - | Upstream's agent and build flow, patched to add the Amble agent. Counts are recorded after the first run |
 
 ### Failures on the last local run
 
@@ -73,11 +73,10 @@ With a `D:` drive mapped (`subst D: <folder>`) the two `auto_mode_*` tests pass 
 
 | Crate | Why |
 | --- | --- |
-| craft-anything-ui-egui | The interface. Its unit tests (`src/project.rs`) and `examples/snapshot.rs` use `craft_anything_ai::rebuild::StandIns`, a test double the Amble `ai` override does not provide, so they do not compile in the Amble layout (E0433). Adding it means editing the override, which is a product change, not a test change. Its snapshot tests also need a graphics adapter. About 487 upstream tests are not inherited because of this |
-| craft-anything-ai (upstream) | Replaced by the override; the agent, provider and key code and tests do not exist in Amble |
+| craft-anything-ui-egui | The interface. Its snapshot tests need a graphics adapter |
 | craft-anything-panel | Amble's bridge binary. Needs a graphics adapter and has no Rust tests; the TypeScript tests cover its `--call-tool` contract from the caller's side |
 | craft-anything | Upstream desktop application. Not built for Amble |
-| craft-anything-cli | Upstream command-line application. Not built for Amble; links the removed agent layer |
+| craft-anything-cli | Upstream command-line application, shipped beside the panel; its tests are not run yet |
 | craft-anything-web | Upstream web/wasm front end. Not built for Amble |
 | xtask | Upstream repository and release tooling |
 
@@ -93,8 +92,7 @@ With a `D:` drive mapped (`subst D: <folder>`) the two `auto_mode_*` tests pass 
 | `tests/install-cli.test.ts` | Release pin, checksum and host checks, extraction failures, size cap, CLI resolution, data folder |
 | `tests/craft.test.ts`, `tests/inspect.test.ts` | Existing release table, install and inspect checks |
 | `tests/patches.test.ts` | Every anchor in `tools/panel/patches.mjs` is found exactly once in the pinned upstream; the patched tree has the documented changes |
-| `tests/ai-override.test.ts` | The `ai` override stays type-only: no network, process, file or credential code; every agent or key operation reports "removed in Amble" |
-| `tests/rust/ai/no_ai.rs` | The same, as Rust tests copied into the test layout's `crates/ai/tests` |
+| `tests/agent-bridge.test.ts`, `tests/agents.test.ts` | Upstream's agent protocol served by an Amble agent; which agents can be chosen |
 | `tests/sync-upstream.test.ts` | `sync-upstream.mjs --check` on the real tree and on a sandbox (edit, add, remove, rename, missing, wrong commit) |
 | `tests/paths.test.ts` | Data folder resolved like the host (`AMBLE_HOME`, then `LYRE_HOME`, then legacy `PASEO_HOME`, default `~/.amble`); one-time copy from `~/.paseo/plugin-data/craft-anything` that never overwrites, keeps the old copy, is idempotent and never fails the add-on |
 | `tests/packaged-files.test.ts` | The release archive holds only the runnable add-on (the `files` list in `package.json` plus `package.json`); tests, docs, scripts, tooling, lockfiles and CI files stay out |

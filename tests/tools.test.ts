@@ -19,6 +19,8 @@ import {
   craftPanelCommand,
   craftPanelEvents,
   craftRemove,
+  craftAgentGet,
+  craftAgentSet,
   craftStatus,
   getCraftAnythingProject,
   openCraftAnythingTarget,
@@ -91,6 +93,8 @@ describe("workspace agent tools and the --call-tool bridge", () => {
     expect([...handlers.keys()].sort()).toEqual(
       [
         craftStatus,
+        craftAgentGet,
+        craftAgentSet,
         craftInstall,
         craftRemove,
         craftInspect,

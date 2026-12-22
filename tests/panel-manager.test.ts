@@ -49,6 +49,8 @@ describe("PanelManager", () => {
     expect(args).toEqual([
       "--project",
       path.join("/work/space", "craft-anything.cany"),
+      "--projects-dir",
+      path.join("/work/space", "craft-anything"),
       "--width",
       "1280",
       "--height",
@@ -69,6 +71,11 @@ describe("PanelManager", () => {
     children()[0].emit("exit", 0, null);
     await manager.ensure("w", "/a");
     expect(children()).toHaveLength(3);
+  });
+
+  it("starts one process when calls arrive together", async () => {
+    await Promise.all([manager.ensure("w", "/a"), manager.ensure("w", "/a")]);
+    expect(children()).toHaveLength(1);
   });
 
   it("translates input events into the one-line JSON commands the binary reads", async () => {
