@@ -1,6 +1,6 @@
 {
   "name": "@amble/craft-anything",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "description": "The real Craft Anything inspection workbench in a workspace panel while Amble agents drive the same project with tools.",
   "license": "Apache-2.0",
