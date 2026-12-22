@@ -96,6 +96,7 @@ With a `D:` drive mapped (`subst D: <folder>`) the two `auto_mode_*` tests pass 
 | `tests/ai-override.test.ts` | The `ai` override stays type-only: no network, process, file or credential code; every agent or key operation reports "removed in Amble" |
 | `tests/rust/ai/no_ai.rs` | The same, as Rust tests copied into the test layout's `crates/ai/tests` |
 | `tests/sync-upstream.test.ts` | `sync-upstream.mjs --check` on the real tree and on a sandbox (edit, add, remove, rename, missing, wrong commit) |
+| `tests/packaged-files.test.ts` | The release archive holds only the runnable add-on (the `files` list in `package.json` plus `package.json`); tests, docs, scripts, tooling, lockfiles and CI files stay out |
 | `tests/build-layout.test.ts`, `tests/rust-crates.test.ts` | The test layout matches `build.mjs`; every crate is classified |
 
 ## Amble plugin SDK in the tests

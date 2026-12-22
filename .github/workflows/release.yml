@@ -98,11 +98,12 @@ jobs:
           from pathlib import Path
           identity = os.environ["ID"]
           version = os.environ["VERSION"]
-          tracked = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
-          skip = {".gitignore", ".gitattributes", "CONTRIBUTING.md", "SECURITY.md"}
+          # Only the runnable add-on ships: package.json plus the "files" list in package.json
+          # (scripts/packaged-files.mjs; tests/packaged-files.test.ts pins the result).
           paths = sorted(
-              name for name in tracked
-              if name and not name.startswith(".github/") and name not in skip
+              name for name in subprocess.check_output(
+                  ["node", "scripts/packaged-files.mjs", "-z"], text=True
+              ).split("\0") if name
           )
           if "package.json" not in paths or not any(
               name in paths for name in ("amble-plugin.json", "paseo-plugin.json")

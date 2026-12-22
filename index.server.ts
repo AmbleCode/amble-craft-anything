@@ -27,6 +27,18 @@ async function workspaceDirectory(
   return directory;
 }
 
+/** The panel binary prints {"error": "text"} or {"error": ToolError} with a `message` field. */
+function errorText(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object") {
+    const { message, remediation } = error as { message?: unknown; remediation?: unknown };
+    if (typeof message === "string" && message)
+      return typeof remediation === "string" && remediation ? `${message} ${remediation}` : message;
+    return JSON.stringify(error);
+  }
+  return String(error);
+}
+
 export default function contribute(server: PluginServerContext) {
   const root = dataDirectory();
   const panels = new PanelManager(root);
@@ -56,7 +68,7 @@ export default function contribute(server: PluginServerContext) {
     });
     const parsed: unknown = JSON.parse(stdout);
     if (parsed && typeof parsed === "object" && "error" in parsed) {
-      throw new Error(String((parsed as { error: unknown }).error));
+      throw new Error(errorText((parsed as { error: unknown }).error));
     }
     return parsed;
   }

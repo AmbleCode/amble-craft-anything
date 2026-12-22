@@ -148,12 +148,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
       cleanup();
     });
 
-    // KNOWN DEFECT (found by this suite): the panel binary prints {"error": ToolError} where
-    // ToolError is an object {code, category, message, ...}, and runTool does String(error), so the
-    // agent receives "[object Object]". The assertion below states the correct behaviour; it is
-    // marked it.fails so the suite stays green while the defect is open and turns red (telling you
-    // to delete the marker) once the add-on reports error.message.
-    it.fails("reports the message of a structured {error} printed by the CLI", async () => {
+    it("reports the message of a structured {error} printed by the CLI", async () => {
       await installFakeCli();
       mock().respondWith(() =>
         JSON.stringify({ error: { code: "invalid", message: "nope", retryable: false } }),
@@ -165,6 +160,21 @@ describe("workspace agent tools and the --call-tool bridge", () => {
           { paseo: paseoFor(workspace) },
         ),
       ).rejects.toThrow("nope");
+      cleanup();
+    });
+
+    it("adds the remediation to a structured error and never prints [object Object]", async () => {
+      await installFakeCli();
+      const { handlers, cleanup } = setup();
+      const call = () =>
+        handlers.get("run_craft_anything_tool")!(
+          { workspaceId: "w1", tool: "x_y", params: {}, mode: "project" },
+          { paseo: paseoFor(workspace) },
+        );
+      mock().respondWith(() => JSON.stringify({ error: { message: "nope", remediation: "Try x." } }));
+      await expect(call()).rejects.toThrow("nope Try x.");
+      mock().respondWith(() => JSON.stringify({ error: { code: "invalid" } }));
+      await expect(call()).rejects.toThrow('{"code":"invalid"}');
       cleanup();
     });
 
