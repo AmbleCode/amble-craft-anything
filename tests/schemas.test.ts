@@ -160,7 +160,7 @@ describe("status", () => {
       path: null,
       source: null,
       supported: true,
-      expectedVersion: "0.2.7",
+      expectedVersion: "0.2.9",
     };
     expect(statusSchema.safeParse(status).success).toBe(true);
     expect(statusSchema.safeParse({ ...status, source: "network" }).success).toBe(false);
