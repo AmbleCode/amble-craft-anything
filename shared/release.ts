@@ -1,10 +1,15 @@
 /**
- * The one Craft Anything release this add-on installs. Every artifact is pinned by SHA-256 taken
- * from the release's own SHA256SUMS.txt, so a changed or tampered download is refused. Move to a
- * newer release by editing this file after checking its published sums.
+ * The one Amble Craft Anything panel release this add-on installs. Each platform archive is
+ * built in GitHub Actions from the pinned upstream source in ./upstream with the reviewed Amble
+ * patch series, and every artifact is checked against this pinned SHA-256 before use.
+ *
+ * Version 0.2.7 is prepared for the 0.2.7 host release and does not touch 0.2.6 releases.
+ * The checksums below are for the archives built by the Craft Anything panel release assets
+ * workflow; the owner still attaches them to the craft-anything-v0.2.7 release when approving.
  */
-export const CRAFT_ANYTHING_VERSION = "0.6.1";
-export const CRAFT_ANYTHING_REPOSITORY = "storytold/craft-anything";
+export const CRAFT_ANYTHING_VERSION = "0.2.7";
+export const CRAFT_ANYTHING_REPOSITORY = "AmbleCode/amble-releases";
+export const CRAFT_ANYTHING_TAG = `craft-anything-v${CRAFT_ANYTHING_VERSION}`;
 
 export type ArtifactKind = "zip" | "tar.gz";
 export interface ReleaseArtifact {
@@ -13,39 +18,37 @@ export interface ReleaseArtifact {
   kind: ArtifactKind;
 }
 
-const base = `https://github.com/${CRAFT_ANYTHING_REPOSITORY}/releases/download/v${CRAFT_ANYTHING_VERSION}/`;
+const base = `https://github.com/${CRAFT_ANYTHING_REPOSITORY}/releases/download/${CRAFT_ANYTHING_TAG}/`;
 
-// COMPAT(craftAnythingArtifacts): macOS and Linux layouts are located by searching the extracted
-// tree for the CLI; only the Windows x64 archive has been opened and run during development.
 const ARTIFACTS: Record<string, ReleaseArtifact> = {
   "win32-x64": {
-    file: "craft-anything-0.6.1-windows-x64-portable.zip",
-    sha256: "bd370fbaa2b44dbc13581db5ffd2bf66924ed40e433c7902212aa17ca781de54",
+    file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-windows-x64.zip`,
+    sha256: "cd5d88cbd5c6dc8957d68f7b1b4126b1aaea2d12e6691da8aa453c7e4cb6e9ef",
     kind: "zip",
   },
   "win32-arm64": {
-    file: "craft-anything-0.6.1-windows-arm64-portable.zip",
-    sha256: "f5901243e07767ac453d8c9c9bd16f77759f1dba4a83c15032e50294b210e700",
+    file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-windows-arm64.zip`,
+    sha256: "ee2bdbfd694578e72d3c19123ec8176da64f8b1119de3325625bf5209a4624b6",
     kind: "zip",
   },
   "linux-x64": {
-    file: "craft-anything-0.6.1-linux-x86_64.tar.gz",
-    sha256: "83ec0730c9117f399122b315c63ed4c3a8d31ac55bddd74cb8b33cd2f76ef704",
+    file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-linux-x64.tar.gz`,
+    sha256: "4ba2ebc6b2738ceb21d5ff2fd325559c653447caaa68e833667b1e48c6be9645",
     kind: "tar.gz",
   },
   "linux-arm64": {
-    file: "craft-anything-0.6.1-linux-aarch64.tar.gz",
-    sha256: "b4255ac806e2a598b9fc6dba4e8ed2190e49baafd2f68dd7e037f3294e472941",
+    file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-linux-arm64.tar.gz`,
+    sha256: "8e8f2c03430f5c36e5d1b917828feb1b9ccfdeff1448a98e0449c33d2f3343f6",
     kind: "tar.gz",
   },
   "darwin-x64": {
-    file: "craft-anything-cli-0.6.1-macos-universal.zip",
-    sha256: "ddbae05f52a5526e149f656b0b44cf73a60ad9ec0a33d718f330bf231b988c2f",
+    file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-macos-universal.zip`,
+    sha256: "3d7c496b4910b573140807d6cc297b5a61a6ed3b6dc8630803faad68ddf9dd05",
     kind: "zip",
   },
   "darwin-arm64": {
-    file: "craft-anything-cli-0.6.1-macos-universal.zip",
-    sha256: "ddbae05f52a5526e149f656b0b44cf73a60ad9ec0a33d718f330bf231b988c2f",
+    file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-macos-universal.zip`,
+    sha256: "3d7c496b4910b573140807d6cc297b5a61a6ed3b6dc8630803faad68ddf9dd05",
     kind: "zip",
   },
 };
@@ -59,4 +62,4 @@ export function artifactFor(
 }
 
 export const cliFileName = (platform: string) =>
-  platform === "win32" ? "craft-anything-cli.exe" : "craft-anything-cli";
+  platform === "win32" ? "craft-anything-panel.exe" : "craft-anything-panel";

@@ -1,93 +1,144 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  useRpc,
-  useSettings,
-  usePaseo,
-  type PluginWorkspacePanelProps,
-} from "@getpaseo/plugin/client";
+  createElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRpc, useSubscription, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
   ScrollView,
   SettingsAction,
   SettingsCard,
-  SettingsInput,
-  type SettingsInputHandle,
-  SettingsRow,
   SettingsSection,
-  SettingsSelect,
-  SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import {
-  CRAFT_LABEL,
   craftInstall,
+  craftPanelCommand,
+  craftPanelEvents,
   craftRemove,
   craftStatus,
   type CraftStatus,
+  type PanelInputEvent,
 } from "../shared/actions";
-import { buildCraftPrompt, type CraftKind } from "../shared/prompt";
-import { craftSettings } from "../shared/settings";
-import { Inspector } from "./inspector";
-import { EmptyState, Panel, Segmented, StatusPill, type Tone } from "./parts";
-
-const KINDS = [
-  { label: "Website", value: "website" },
-  { label: "App", value: "app" },
-  { label: "Game", value: "game" },
-] as const;
-const MODES = [
-  { label: "Clean room", value: "clean-room" },
-  { label: "Deep", value: "deep" },
-] as const;
-const MODE_HINT = {
-  "clean-room": "Nothing inside the original is read. Works from what a visitor can see.",
-  deep: "May read the original's code, files and page source.",
-} as const;
-
-const KIND_COPY: Record<CraftKind, { targetHint: string; placeholder: string; request: string }> = {
-  website: {
-    targetHint:
-      "The website address, for example https://example.com. Leave empty to start from your request alone.",
-    placeholder: "Recreate this website with my own branding",
-    request: "What should the new website do?",
-  },
-  app: {
-    targetHint: "The path to the app. Leave empty to start from your request alone.",
-    placeholder: "Recreate this app's main workflow",
-    request: "What should the new app do?",
-  },
-  game: {
-    targetHint: "The path to the game. Leave empty to start from your request alone.",
-    placeholder: "Recreate this game's core mechanics",
-    request: "What should the new game do?",
-  },
-};
 
 const styles = StyleSheet.create({
-  intro: { opacity: 0.7, lineHeight: 20, paddingHorizontal: 4 },
-  disclosure: { paddingVertical: 8, paddingHorizontal: 4 },
-  disclosureText: { fontWeight: "600" },
+  fill: { flex: 1, minHeight: 0, minWidth: 0 },
   stack: { gap: 8, paddingBottom: 24 },
+  intro: { opacity: 0.7, lineHeight: 20, paddingHorizontal: 4 },
+  notice: { padding: 16, gap: 6 },
+  noticeTitle: { fontSize: 15, fontWeight: "600" },
+  noticeBody: { fontSize: 13, lineHeight: 19, opacity: 0.75 },
+  surface: { flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden" },
+  overlay: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  overlayText: { fontSize: 12 },
+  disclosure: { paddingVertical: 8, paddingHorizontal: 4 },
+  disclosureText: { fontWeight: "600", fontSize: 13 },
 });
+
+interface RectLike {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+interface PointerLike {
+  clientX: number;
+  clientY: number;
+  button: number;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
+  preventDefault(): void;
+}
+interface KeyLike {
+  key: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
+  preventDefault(): void;
+}
+interface WheelLike extends PointerLike {
+  deltaX: number;
+  deltaY: number;
+}
+interface Canvas2D {
+  drawImage(image: unknown, x: number, y: number): void;
+}
+interface CanvasLike {
+  width: number;
+  height: number;
+  getBoundingClientRect(): RectLike;
+  getContext(id: "2d"): Canvas2D | null;
+  addEventListener(type: string, listener: (event: never) => void, options?: unknown): void;
+  removeEventListener(type: string, listener: (event: never) => void, options?: unknown): void;
+  focus(): void;
+}
+interface HostLike {
+  getBoundingClientRect(): RectLike;
+}
+interface ResizeObserverLike {
+  observe(target: unknown): void;
+  disconnect(): void;
+}
+interface DomGlobals {
+  atob?: (data: string) => string;
+  Blob?: new (parts: unknown[], options?: { type?: string }) => unknown;
+  URL?: { createObjectURL(blob: unknown): string; revokeObjectURL(url: string): void };
+  createImageBitmap?: (blob: unknown) => Promise<{ close(): void }>;
+  Image?: new () => {
+    addEventListener(type: "load", listener: () => void): void;
+    src: string;
+  };
+  ResizeObserver?: new (callback: () => void) => ResizeObserverLike;
+  window?: { devicePixelRatio?: number };
+}
+
+const domGlobals = globalThis as unknown as DomGlobals;
+const createDom = createElement as unknown as (
+  type: string,
+  props: Record<string, unknown> | null,
+) => ReactElement;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function toolsStatus(status: CraftStatus | null): { tone: Tone; text: string } {
-  if (!status) return { tone: "muted", text: "Checking" };
-  if (status.installed)
-    return { tone: "success", text: `Installed ${status.version ?? ""}`.trim() };
-  if (!status.supported) return { tone: "danger", text: "Not available here" };
-  return { tone: "warning", text: "Not installed" };
+function hostScale(): number {
+  return Math.min(3, Math.max(0.5, domGlobals.window?.devicePixelRatio || 1));
+}
+
+/** A message card matching the host panel's look when the real interface cannot be shown here. */
+function Notice({ theme, title, body }: { theme: PluginTheme; title: string; body: string }) {
+  return (
+    <View style={styles.notice}>
+      <Text style={[styles.noticeTitle, { color: theme.colors.foreground }]}>{title}</Text>
+      <Text style={[styles.noticeBody, { color: theme.colors.foregroundMuted }]}>{body}</Text>
+    </View>
+  );
 }
 
 function Install({
   status,
   onChange,
+  theme: _theme,
 }: {
   status: CraftStatus | null;
-  onChange(s: CraftStatus): void;
+  onChange: (s: CraftStatus) => void;
+  theme: PluginTheme;
 }) {
   const install = useRpc(craftInstall);
   const remove = useRpc(craftRemove);
@@ -112,16 +163,16 @@ function Install({
   let hint = "Checking this computer…";
   if (status) {
     if (!status.supported && !status.installed)
-      hint = "Craft Anything publishes no build for this computer.";
+      hint = "Amble's Craft Anything build has no package for this computer.";
     else if (status.installed)
-      hint = `Version ${status.version} (${status.source === "add-on" ? "installed by this add-on" : "found on your PATH"})`;
+      hint = `Version ${status.version ?? status.expectedVersion} (${status.source === "add-on" ? "installed by this add-on" : "found on your PATH"})`;
     else
       hint = `Not installed. Installs version ${status.expectedVersion} after verifying its checksum.`;
   }
   return (
     <SettingsCard>
       <SettingsAction
-        label="Craft Anything tools"
+        label="Craft Anything panel"
         hint={busy ? "Working…" : hint}
         error={error}
         actionLabel={status?.installed ? "Reinstall" : "Download and install"}
@@ -140,302 +191,298 @@ function Install({
   );
 }
 
-function Options() {
-  const settings = useSettings(craftSettings);
-  if (settings.status !== "ready") return null;
-  const { values, revision } = settings;
-  const save = (patch: Partial<typeof values>) =>
-    void settings.save({ ...values, ...patch }, revision);
-  return (
-    <SettingsCard>
-      <SettingsSwitch
-        label="Allow tools to run code"
-        hint="Lets tools run code or change a device without asking. Off by default."
-        value={values.allowRun}
-        disabled={settings.saving}
-        onValueChange={(allowRun) => save({ allowRun })}
-      />
-      <SettingsSwitch
-        label="Offer every tool"
-        hint="Lists all of the roughly 320 tools instead of the essentials."
-        value={values.allTools}
-        disabled={settings.saving}
-        onValueChange={(allTools) => save({ allTools })}
-      />
-      <SettingsSwitch
-        label="Offer to every agent on this computer"
-        hint="Otherwise only agents started from this panel get the tools."
-        value={values.allAgents}
-        disabled={settings.saving}
-        onValueChange={(allAgents) => save({ allAgents })}
-      />
-    </SettingsCard>
-  );
-}
-
-function Start({
+/** The real stripped Craft Anything egui workbench rendered by the native panel process. */
+function Surface({
   workspaceId,
-  ready,
   theme,
+  platform,
 }: {
   workspaceId: string;
-  ready: boolean;
   theme: PluginTheme;
+  platform: "ios" | "android" | "web";
 }) {
-  const paseo = usePaseo();
-  const settings = useSettings(craftSettings);
-  const [providers, setProviders] = useState<{ label: string; value: string }[]>([]);
-  const [provider, setProvider] = useState("");
-  const [kind, setKind] = useState<CraftKind>("website");
-  const [target, setTarget] = useState("");
-  const [request, setRequest] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const requestRef = useRef<SettingsInputHandle>(null);
-  const copy = KIND_COPY[kind];
-
-  useEffect(() => {
-    let live = true;
-    paseo.providers
-      .snapshot()
-      .then(({ entries }) => {
-        if (!live) return undefined;
-        const usable = entries
-          .filter((entry) => entry.enabled && entry.status === "ready")
-          .map((entry) => ({ label: String(entry.provider), value: String(entry.provider) }));
-        setProviders(usable);
-        setProvider((current) => current || usable[0]?.value || "");
-        return undefined;
-      })
-      .catch((e) => live && setFailure(errorText(e)));
-    return () => {
-      live = false;
-    };
-  }, [paseo]);
-
-  const start = useCallback(async () => {
-    if (settings.status !== "ready" || !provider || !request.trim()) return;
-    setBusy(true);
-    setMessage(null);
-    setFailure(null);
-    try {
-      await paseo.workspaces.ref(workspaceId).agents.create({
-        config: { provider },
-        prompt: buildCraftPrompt({ kind, target, request, mode: settings.values.mode }),
-        labels: { [CRAFT_LABEL]: "true" },
+  const canvas = useRef<CanvasLike | null>(null);
+  const host = useRef<HostLike | null>(null);
+  const command = useRpc(craftPanelCommand);
+  const size = useRef({ width: 0, height: 0, scale: hostScale() });
+  const [focused, setFocused] = useState(false);
+  const [message, setMessage] = useState<string | null>("Starting Craft Anything…");
+  const commandRef = useRef(command);
+  commandRef.current = command;
+  const send = useCallback(
+    (event: PanelInputEvent) => {
+      void commandRef.current({ workspaceId, event }).catch((error) => {
+        setMessage(errorText(error));
       });
-      requestRef.current?.replaceText("");
-      setRequest("");
-      setMessage("Started. Open the new agent to follow along and answer its questions.");
-    } catch (e) {
-      setFailure(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [paseo, workspaceId, settings, provider, kind, target, request]);
-
-  const changeMode = useCallback(
-    (mode: "clean-room" | "deep") => {
-      if (settings.status === "ready")
-        void settings.save({ ...settings.values, mode }, settings.revision);
     },
-    [settings],
+    [workspaceId],
   );
-  let actionHint: string | undefined = message ?? undefined;
-  if (!ready) actionHint = "Install the tools below first.";
-  else if (!request.trim()) actionHint = "Describe what you want to build.";
-  const disabled = busy || !ready || !provider || !request.trim();
-  return (
-    <SettingsCard>
-      <SettingsSelect<CraftKind>
-        label="What to recreate"
-        value={kind}
-        options={KINDS}
-        onValueChange={setKind}
-      />
-      <SettingsInput label="Target" hint={copy.targetHint} onChangeText={setTarget} />
-      {settings.status === "ready" ? (
-        <SettingsRow label="Mode" hint={MODE_HINT[settings.values.mode]}>
-          <Segmented
-            theme={theme}
-            label="Mode"
-            options={MODES}
-            value={settings.values.mode}
-            disabled={settings.saving}
-            onChange={changeMode}
-          />
-        </SettingsRow>
-      ) : null}
-      <SettingsInput
-        ref={requestRef}
-        label={copy.request}
-        placeholder={copy.placeholder}
-        onChangeText={setRequest}
-      />
-      <SettingsSelect
-        label="Agent"
-        hint={
-          providers.length ? undefined : "No connected agent is ready. Connect one in Settings."
-        }
-        value={provider}
-        options={providers}
-        onValueChange={setProvider}
-      />
-      <SettingsAction
-        label="Ready to build?"
-        hint={actionHint}
-        error={failure}
-        actionLabel={busy ? "Starting…" : "Start crafting"}
-        disabled={disabled}
-        onPress={() => void start()}
-      />
-    </SettingsCard>
-  );
-}
 
-interface CraftRun {
-  id: string;
-  title: string;
-  status: string;
-}
-
-function runTone(status: string): Tone {
-  if (status === "running" || status === "initializing") return "warning";
-  if (status === "error") return "danger";
-  if (status === "idle") return "success";
-  return "muted";
-}
-
-/** Agents started from this panel. Open one from the agent list to answer its questions. */
-function Runs({ theme }: { theme: PluginTheme }) {
-  const paseo = usePaseo();
-  const [runs, setRuns] = useState<CraftRun[] | null>(null);
+  // Size the remote egui viewport to the panel's CSS size at device pixel ratio.
   useEffect(() => {
-    let live = true;
-    paseo.agents
-      .list({ filter: { labels: { [CRAFT_LABEL]: "true" } }, page: { limit: 8 } })
-      .then(({ entries }) => {
-        if (live)
-          setRuns(
-            entries.map(({ agent }) => ({
-              id: agent.id,
-              title: agent.title ?? "Untitled project",
-              status: String(agent.status),
-            })),
-          );
-        return undefined;
-      })
-      .catch(() => {
-        if (live) setRuns([]);
-        return undefined;
-      });
-    return () => {
-      live = false;
+    const element = host.current;
+    const Observer = domGlobals.ResizeObserver;
+    if (!element || !Observer) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const resize = () => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
+      const scale = hostScale();
+      size.current = { width: rect.width, height: rect.height, scale };
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        send({
+          kind: "resize",
+          width: Math.round(rect.width * scale),
+          height: Math.round(rect.height * scale),
+          scale,
+        });
+      }, 60);
     };
-  }, [paseo]);
-  const rowStyles = useMemo(
-    () =>
-      StyleSheet.create({
-        row: {
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          paddingVertical: 10,
-          paddingHorizontal: 12,
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: theme.colors.border,
-        },
-        title: { flex: 1, fontSize: 14, color: theme.colors.foreground },
-      }),
-    [theme],
+    const observer = new Observer(resize);
+    observer.observe(element);
+    resize();
+    return () => {
+      observer.disconnect();
+      if (timer) clearTimeout(timer);
+    };
+  }, [send]);
+
+  // DOM pointer/keyboard/wheel events become egui events in the host-side panel process.
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const position = (event: { clientX: number; clientY: number }) => {
+      const rect = element.getBoundingClientRect();
+      const { scale } = size.current;
+      return { x: (event.clientX - rect.left) * scale, y: (event.clientY - rect.top) * scale };
+    };
+    const buttonName = (button: number) =>
+      button === 2
+        ? ("secondary" as const)
+        : button === 1
+          ? ("middle" as const)
+          : ("primary" as const);
+    const onPointerDown = (event: PointerLike) => {
+      event.preventDefault();
+      element.focus();
+      const { x, y } = position(event);
+      send({ kind: "pointerDown", x, y, button: buttonName(event.button) });
+    };
+    const onPointerUp = (event: PointerLike) => {
+      event.preventDefault();
+      const { x, y } = position(event);
+      send({ kind: "pointerUp", x, y, button: buttonName(event.button) });
+    };
+    const onPointerMove = (event: PointerLike) => {
+      const { x, y } = position(event);
+      send({ kind: "pointerMove", x, y });
+    };
+    const onPointerLeave = () => send({ kind: "pointerLeave" });
+    const onWheel = (event: WheelLike) => {
+      event.preventDefault();
+      const { x, y } = position(event);
+      send({ kind: "wheel", x, y, dx: event.deltaX, dy: event.deltaY });
+    };
+    const onKey = (event: KeyLike, down: boolean) => {
+      if (event.key === "Tab") event.preventDefault();
+      const modifiers = {
+        ctrl: event.ctrlKey,
+        alt: event.altKey,
+        shift: event.shiftKey,
+        meta: event.metaKey,
+      };
+      if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        if (down) send({ kind: "text", text: event.key });
+      } else {
+        send({ kind: down ? "keyDown" : "keyUp", key: event.key, ...modifiers });
+      }
+    };
+    const onKeyDown = (event: KeyLike) => onKey(event, true);
+    const onKeyUp = (event: KeyLike) => onKey(event, false);
+    const onFocus = () => setFocused(true);
+    const onBlur = () => setFocused(false);
+    const onContextMenu = (event: PointerLike) => event.preventDefault();
+    const add = (type: string, listener: (event: never) => void, options?: unknown) =>
+      element.addEventListener(type, listener, options);
+    const remove = (type: string, listener: (event: never) => void, options?: unknown) =>
+      element.removeEventListener(type, listener, options);
+    add("pointerdown", onPointerDown as (event: never) => void);
+    add("pointerup", onPointerUp as (event: never) => void);
+    add("pointermove", onPointerMove as (event: never) => void);
+    add("pointerleave", onPointerLeave as (event: never) => void);
+    add("wheel", onWheel as (event: never) => void, { passive: false });
+    add("keydown", onKeyDown as (event: never) => void);
+    add("keyup", onKeyUp as (event: never) => void);
+    add("focus", onFocus as (event: never) => void);
+    add("blur", onBlur as (event: never) => void);
+    add("contextmenu", onContextMenu as (event: never) => void);
+    return () => {
+      remove("pointerdown", onPointerDown as (event: never) => void);
+      remove("pointerup", onPointerUp as (event: never) => void);
+      remove("pointermove", onPointerMove as (event: never) => void);
+      remove("pointerleave", onPointerLeave as (event: never) => void);
+      remove("wheel", onWheel as (event: never) => void);
+      remove("keydown", onKeyDown as (event: never) => void);
+      remove("keyup", onKeyUp as (event: never) => void);
+      remove("focus", onFocus as (event: never) => void);
+      remove("blur", onBlur as (event: never) => void);
+      remove("contextmenu", onContextMenu as (event: never) => void);
+    };
+  }, [send]);
+
+  const drawFrame = useCallback((frame: { png: string; width: number; height: number }) => {
+    void (async () => {
+      const canvasElement = canvas.current;
+      const decode = domGlobals.atob;
+      const BlobType = domGlobals.Blob;
+      if (!canvasElement || !decode || !BlobType) return;
+      const binary = decode(frame.png);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1)
+        bytes[index] = binary.charCodeAt(index);
+      const blob = new BlobType([bytes], { type: "image/png" });
+      const context = canvasElement.getContext("2d");
+      if (!context) return;
+      if (canvasElement.width !== frame.width) canvasElement.width = frame.width;
+      if (canvasElement.height !== frame.height) canvasElement.height = frame.height;
+      const createBitmap = domGlobals.createImageBitmap;
+      const Url = domGlobals.URL;
+      const ImageCtor = domGlobals.Image;
+      if (createBitmap) {
+        const bitmap = await createBitmap(blob);
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+      } else if (Url && ImageCtor) {
+        const url = Url.createObjectURL(blob);
+        const image = new ImageCtor();
+        image.addEventListener("load", () => {
+          context.drawImage(image, 0, 0);
+          Url.revokeObjectURL(url);
+        });
+        image.src = url;
+      }
+      setMessage(null);
+    })().catch((error) => setMessage(errorText(error)));
+  }, []);
+
+  const subscription = useSubscription(
+    craftPanelEvents,
+    useMemo(() => ({ workspaceId }), [workspaceId]),
+    drawFrame,
   );
-  if (runs === null) return null;
+
+  useEffect(() => {
+    if (subscription.status === "error") setMessage(errorText(subscription.error));
+    else if (subscription.status === "closed") setMessage("The Craft Anything panel stopped.");
+  }, [subscription]);
+
+  if (platform !== "web" || Platform.OS !== "web") {
+    return (
+      <Notice
+        theme={theme}
+        title="Craft Anything runs in Amble desktop or a browser"
+        body="The native workbench panel is not available in this mobile app yet. Use your workspace agent's Craft Anything tools or open this workspace on a computer."
+      />
+    );
+  }
+
   return (
-    <SettingsSection title="Your projects">
-      <Panel theme={theme}>
-        {runs.length === 0 ? (
-          <EmptyState
-            theme={theme}
-            title="No projects yet"
-            body="Projects you start here show up with their status."
-          />
-        ) : (
-          runs.map((run) => (
-            <View key={run.id} style={rowStyles.row}>
-              <Text style={rowStyles.title} numberOfLines={1}>
-                {run.title}
-              </Text>
-              <StatusPill theme={theme} tone={runTone(run.status)}>
-                {run.status === "idle" ? "Waiting for you" : run.status}
-              </StatusPill>
-            </View>
-          ))
-        )}
-      </Panel>
-    </SettingsSection>
+    <View style={styles.surface}>
+      {createDom("div", { ref: host, style: { flex: 1, minHeight: 0, minWidth: 0 } })}
+      {createDom("canvas", {
+        ref: canvas,
+        tabIndex: 0,
+        "aria-label": "Amble Craft Anything workbench. Use Tab to focus and arrow keys to move.",
+        style: {
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          display: "block",
+          outline: "none",
+          backgroundColor: theme.colors.surface0,
+        },
+      })}
+      {message ? (
+        <View
+          pointerEvents="none"
+          style={[styles.overlay, { backgroundColor: theme.colors.surface2 }]}
+        >
+          <Text style={[styles.overlayText, { color: theme.colors.foregroundMuted }]}>
+            {message}
+          </Text>
+        </View>
+      ) : null}
+      {!focused && !message ? (
+        <View
+          pointerEvents="none"
+          style={[styles.overlay, { backgroundColor: theme.colors.surface2 }]}
+        >
+          <Text style={[styles.overlayText, { color: theme.colors.foregroundMuted }]}>
+            Click the workbench to type or use shortcuts.
+          </Text>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
-export function CraftPanel({ workspaceId, theme }: PluginWorkspacePanelProps) {
+export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelProps) {
   const read = useRpc(craftStatus);
   const [status, setStatus] = useState<CraftStatus | null>(null);
-  useEffect(() => {
-    let live = true;
-    read({})
-      .then((s) => live && setStatus(s))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
+  const [showSetup, setShowSetup] = useState(false);
+  const refresh = useCallback(async () => {
+    try {
+      setStatus(await read({}));
+    } catch {
+      // leave the checking state
+    }
   }, [read]);
-  const tools = toolsStatus(status);
-  const toolsPill = useMemo(
-    () => (
-      <StatusPill theme={theme} tone={tools.tone}>
-        {tools.text}
-      </StatusPill>
-    ),
-    [theme, tools.tone, tools.text],
-  );
-  const [showOptions, setShowOptions] = useState(false);
-  const toggleOptions = useCallback(() => setShowOptions((v) => !v), []);
-  return (
-    <ScrollView>
-      <View style={styles.stack}>
-        <Text style={styles.intro}>
-          Study how a website, app or game works, then have your connected agent build your own
-          version. Use it only on software you own or may examine.
-        </Text>
-        <SettingsSection title="Start a project">
-          <Start workspaceId={workspaceId} ready={Boolean(status?.installed)} theme={theme} />
-        </SettingsSection>
-        <Runs theme={theme} />
-        <SettingsSection title="Tools" trailing={toolsPill}>
-          <Install status={status} onChange={setStatus} />
-        </SettingsSection>
-        <Pressable
-          accessibilityRole="button"
-          aria-expanded={showOptions}
-          onPress={toggleOptions}
-          style={styles.disclosure}
-        >
-          <Text style={styles.disclosureText}>
-            {showOptions ? "Hide advanced" : "Show advanced"}
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  const toggleSetup = useCallback(() => setShowSetup((value) => !value), []);
+  const installed = Boolean(status?.installed);
+  if (!installed) {
+    return (
+      <ScrollView>
+        <View style={styles.stack}>
+          <Text style={[styles.intro, { color: theme.colors.foregroundMuted }]}>
+            Study how a website, app or game works with real inspection tools. Your Amble workspace
+            agent drives the same project through its Craft Anything tools. Use it only on software
+            you own or may examine.
           </Text>
-        </Pressable>
-        {showOptions ? (
-          <>
-            <SettingsSection title="Project record">
-              <Inspector theme={theme} workspaceId={workspaceId} />
+          <SettingsSection title="Panel">
+            <Install status={status} onChange={setStatus} theme={theme} />
+          </SettingsSection>
+        </View>
+      </ScrollView>
+    );
+  }
+  return (
+    <View style={styles.fill}>
+      <Surface workspaceId={workspaceId} theme={theme} platform={layout.platform} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={showSetup ? "Hide Craft Anything setup" : "Show Craft Anything setup"}
+        aria-expanded={showSetup}
+        onPress={toggleSetup}
+        style={[styles.disclosure, { backgroundColor: theme.colors.surface1 }]}
+      >
+        <Text style={[styles.disclosureText, { color: theme.colors.foreground }]}>
+          {showSetup ? "Hide panel setup" : "Panel setup"}
+        </Text>
+      </Pressable>
+      {showSetup ? (
+        <ScrollView style={{ maxHeight: 260 }}>
+          <View style={styles.stack}>
+            <SettingsSection title="Craft Anything panel">
+              <Install status={status} onChange={setStatus} theme={theme} />
             </SettingsSection>
-            <SettingsSection title="Options">
-              <Options />
-            </SettingsSection>
-          </>
-        ) : null}
-      </View>
-    </ScrollView>
+          </View>
+        </ScrollView>
+      ) : null}
+    </View>
   );
 }

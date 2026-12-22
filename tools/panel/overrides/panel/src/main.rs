@@ -1,0 +1,355 @@
+//! The Amble panel bridge for the stripped Craft Anything egui interface.
+//!
+//! Commands arrive as JSON lines on stdin; frames leave as JSON lines on stdout with a base64 PNG.
+//! The panel server proxy in the add-on owns this process and paints the frames into a canvas.
+
+use craft_anything_ai::AiHub;
+use craft_anything_engine::project::{Project, Purpose};
+use craft_anything_engine::{Engine, Mode, Session, Settings};
+use craft_anything_ui_egui::CraftApp;
+use egui_kittest::Harness;
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+struct Size {
+    width: f32,
+    height: f32,
+    scale: f32,
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("craft-anything-panel {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if let Some(tool) = value("--call-tool") {
+        let code = call_tool(
+            &tool,
+            value("--project").map(PathBuf::from),
+            value("--params"),
+            value("--mode"),
+        );
+        std::process::exit(code);
+    }
+    let project = value("--project").map(PathBuf::from);
+    let width = value("--width").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1280.0);
+    let height = value("--height").and_then(|v| v.parse::<f32>().ok()).unwrap_or(820.0);
+    let scale = value("--scale").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+    if let Err(error) = run_panel(project, width, height, scale) {
+        eprintln!("craft-anything-panel: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn session(project: Option<PathBuf>, config_dir: PathBuf, mode: Option<&str>) -> Result<Session, String> {
+    let mut settings = Settings::default();
+    settings.mode = Mode::Experienced;
+    settings.first_run_done = true;
+    if let Some(mode) = mode {
+        settings.deep_mode = mode == "deep";
+    }
+    let mut session = Session::new(settings);
+    session.deep_for_run = mode.map(|m| m == "deep");
+    session.cargo_env = Some(Default::default());
+    if let Some(root) = project {
+        let opened = if root.exists() { Project::open(&root) } else { Project::create(&root, "Craft Anything", Purpose::default()) };
+        let project = opened.map_err(|e| e.message)?;
+        session.open_project(project).map_err(|e| e.message)?;
+    }
+    let _ = config_dir;
+    Ok(session)
+}
+
+fn call_tool(tool: &str, project: Option<PathBuf>, params: Option<String>, mode: Option<String>) -> i32 {
+    let config_dir = std::env::var_os("CRAFT_ANYTHING_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let session = match session(project, config_dir, mode.as_deref()) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("{}", json!({"error": e}));
+            return 1;
+        }
+    };
+    let engine = Engine::shared(session, Vec::new());
+    let input: Value = params.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_else(|| json!({}));
+    let options = craft_anything_engine::CallOptions::new(craft_anything_engine::Caller::Agent);
+    match engine.call(tool, input, options) {
+        Ok(output) => {
+            println!("{}", output.to_json());
+            0
+        }
+        Err(error) => {
+            println!("{}", json!({"error": error}));
+            1
+        }
+    }
+}
+
+fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> Result<(), String> {
+    let config_dir = std::env::var_os("CRAFT_ANYTHING_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("craft-anything-panel"));
+    let session = session(project, config_dir, None)?;
+    let engine = Engine::shared(session, Vec::new());
+    let hub = Arc::new(AiHub::new(engine.clone()));
+    let mut size = Size { width, height, scale };
+    let mut fonts_ready = false;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(width / scale, height / scale))
+        .with_pixels_per_point(scale)
+        .with_max_steps(4)
+        .with_accessibility_check(false)
+        .with_render_cursor(false)
+        .with_context_setup(CraftApp::setup_context)
+        .wgpu()
+        .build_eframe(move |_cc| {
+            let mut app = CraftApp::new(engine, hub);
+            app.persist = false;
+            app.headless = false;
+            app
+        });
+    harness.set_pixels_per_point(scale);
+    let mut out = std::io::stdout();
+    let mut seq: u64 = 0;
+    let mut last_frame = Instant::now() - Duration::from_secs(1);
+    let mut dirty = true;
+    let mut last_poll = Instant::now();
+    let stdin = std::io::stdin();
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in stdin.lock().lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    loop {
+        // Commands are polled without blocking the render loop.
+        let mut changed = false;
+        while let Ok(line) = rx.try_recv() {
+            let Ok(command) = serde_json::from_str::<Value>(&line) else { continue };
+            match command.get("type").and_then(Value::as_str).unwrap_or_default() {
+                "shutdown" => return Ok(()),
+                "resize" => {
+                    size.width = command.get("width").and_then(Value::as_f64).unwrap_or(size.width as f64) as f32;
+                    size.height = command.get("height").and_then(Value::as_f64).unwrap_or(size.height as f64) as f32;
+                    size.scale = command.get("scale").and_then(Value::as_f64).unwrap_or(size.scale as f64).clamp(0.5, 3.0) as f32;
+                    harness.set_pixels_per_point(size.scale);
+                    harness.set_size(egui::vec2(size.width / size.scale, size.height / size.scale));
+                    changed = true;
+                }
+                "open" => {
+                    if let Some(path) = command.get("path").and_then(Value::as_str) {
+                        harness.state_mut().open_path(PathBuf::from(path));
+                        changed = true;
+                    }
+                }
+                "input" => {
+                    if let Some(event) = command.get("event") {
+                        apply_input(&mut harness, event, size.scale);
+                        changed = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Apply queued input/resize before the next frame is rendered.
+        if changed {
+            harness.step();
+            dirty = true;
+            last_poll = Instant::now();
+        }
+        // Background engine work finishes on threads; step at a small cadence while it may run.
+        if last_poll.elapsed() >= Duration::from_millis(40) {
+            last_poll = Instant::now();
+            harness.step();
+            // Repaint immediately only while the egui app asks for near-term frames or after an
+            // input/resize. This keeps an idle workbench from streaming frames continuously.
+            let delay = harness
+                .output()
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .map(|viewport| viewport.repaint_delay)
+                .unwrap_or(Duration::from_secs(3600));
+            if delay <= Duration::from_millis(120) {
+                dirty = true;
+            }
+        }
+        if dirty && last_frame.elapsed() >= Duration::from_millis(55) {
+            let image = harness.render().map_err(|e| e.to_string())?;
+            let mut png = Vec::new();
+            {
+                let mut encoder = png::Encoder::new(&mut png, image.width(), image.height());
+                encoder.set_color(png::ColorType::Rgba);
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+                writer.write_image_data(image.as_raw()).map_err(|e| e.to_string())?;
+            }
+            seq += 1;
+            let frame = json!({
+                "type": "frame",
+                "seq": seq,
+                "width": image.width(),
+                "height": image.height(),
+                "png": base64(&png),
+            });
+            writeln!(out, "{frame}").map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
+            last_frame = Instant::now();
+            dirty = false;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
+fn apply_input(harness: &mut Harness<'static, CraftApp>, event: &Value, scale: f32) {
+    let kind = event.get("kind").and_then(Value::as_str).unwrap_or_default();
+    let x = event.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32 / scale;
+    let y = event.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32 / scale;
+    let pos = egui::pos2(x, y);
+    let mut modifiers = egui::Modifiers::default();
+    let flag = |name: &str| event.get(name).and_then(Value::as_bool).unwrap_or(false);
+    modifiers.ctrl = flag("ctrl");
+    modifiers.alt = flag("alt");
+    modifiers.shift = flag("shift");
+    modifiers.mac_cmd = flag("meta");
+    modifiers.command = modifiers.ctrl || modifiers.mac_cmd;
+    let pointer = match kind {
+        "pointerDown" | "pointerUp" => {
+            let pressed = kind == "pointerDown";
+            let button = match event.get("button").and_then(Value::as_str) {
+                Some("secondary") => egui::PointerButton::Secondary,
+                Some("middle") => egui::PointerButton::Middle,
+                _ => egui::PointerButton::Primary,
+            };
+            harness.input_mut().events.push(egui::Event::PointerMoved(pos));
+            harness.input_mut().events.push(egui::Event::PointerButton { pos, button, pressed, modifiers });
+            true
+        }
+        "pointerMove" => {
+            harness.input_mut().events.push(egui::Event::PointerMoved(pos));
+            true
+        }
+        "wheel" => {
+            let dx = event.get("dx").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            let dy = event.get("dy").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            harness.input_mut().events.push(egui::Event::PointerMoved(pos));
+            harness.input_mut().events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(dx, dy),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers,
+            });
+            true
+        }
+        "keyDown" | "keyUp" => {
+            let pressed = kind == "keyDown";
+            let key_name = event.get("key").and_then(Value::as_str).unwrap_or_default();
+            if key_name.chars().count() == 1 && !modifiers.ctrl && !modifiers.alt && !modifiers.mac_cmd {
+                if pressed {
+                    harness.input_mut().events.push(egui::Event::Text(key_name.to_string()));
+                }
+            } else if let Some(key) = map_key(key_name) {
+                harness.input_mut().events.push(egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                });
+            } else if pressed && key_name.chars().count() == 1 {
+                harness.input_mut().events.push(egui::Event::Text(key_name.to_string()));
+            }
+            true
+        }
+        "text" => {
+            if let Some(text) = event.get("text").and_then(Value::as_str) {
+                harness.input_mut().events.push(egui::Event::Text(text.to_string()));
+            }
+            true
+        }
+        "pointerLeave" => {
+            harness.input_mut().events.push(egui::Event::PointerGone);
+            true
+        }
+        _ => false,
+    };
+    let _ = pointer;
+}
+
+fn map_key(key: &str) -> Option<egui::Key> {
+    use egui::Key::*;
+    Some(match key {
+        "Enter" => Enter,
+        "Escape" => Escape,
+        "Tab" => Tab,
+        "Backspace" => Backspace,
+        "Delete" => Delete,
+        "ArrowLeft" => ArrowLeft,
+        "ArrowRight" => ArrowRight,
+        "ArrowUp" => ArrowUp,
+        "ArrowDown" => ArrowDown,
+        "Home" => Home,
+        "End" => End,
+        "PageUp" => PageUp,
+        "PageDown" => PageDown,
+        " " => Space,
+        "-" => Minus,
+        "=" => Equals,
+        "[" => OpenBracket,
+        "]" => CloseBracket,
+        ";" => Semicolon,
+        "'" => Quote,
+        "," => Comma,
+        "." => Period,
+        "/" => Slash,
+        "\\" => Backslash,
+        "`" => Backtick,
+        "F1" => F1,
+        "F2" => F2,
+        "F3" => F3,
+        "F4" => F4,
+        "F5" => F5,
+        "F6" => F6,
+        "F7" => F7,
+        "F8" => F8,
+        "F9" => F9,
+        "F10" => F10,
+        "F11" => F11,
+        "F12" => F12,
+        other if other.chars().count() == 1 => {
+            let c = other.chars().next()?.to_ascii_uppercase();
+            match c {
+                'A' => A, 'B' => B, 'C' => C, 'D' => D, 'E' => E, 'F' => F, 'G' => G, 'H' => H, 'I' => I, 'J' => J,
+                'K' => K, 'L' => L, 'M' => M, 'N' => N, 'O' => O, 'P' => P, 'Q' => Q, 'R' => R, 'S' => S, 'T' => T,
+                'U' => U, 'V' => V, 'W' => W, 'X' => X, 'Y' => Y, 'Z' => Z,
+                '0' => Num0, '1' => Num1, '2' => Num2, '3' => Num3, '4' => Num4,
+                '5' => Num5, '6' => Num6, '7' => Num7, '8' => Num8, '9' => Num9,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}

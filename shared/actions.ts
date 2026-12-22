@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
 export const CRAFT_LABEL = "craft-anything/enabled";
@@ -47,4 +47,115 @@ export const craftInspect = defineRpc({
     exists: z.boolean(),
     data: z.unknown(),
   }),
+});
+
+/** One frame of the real stripped Craft Anything egui interface, encoded as PNG. */
+export const panelFrame = z
+  .object({
+    type: z.literal("frame"),
+    seq: z.number().int().nonnegative(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    png: z.string().min(1),
+  })
+  .strict();
+
+/** Streams the panel binary's frames while the workspace panel is mounted. */
+export const craftPanelEvents = defineSubscription({
+  name: "craft.panel.events",
+  input: z.object({ workspaceId: z.string().min(1) }).strict(),
+  event: panelFrame,
+});
+
+export const panelInputEvent = z
+  .object({
+    kind: z.enum([
+      "pointerMove",
+      "pointerDown",
+      "pointerUp",
+      "pointerLeave",
+      "wheel",
+      "keyDown",
+      "keyUp",
+      "text",
+      "resize",
+      "open",
+    ]),
+    x: z.number().finite().optional(),
+    y: z.number().finite().optional(),
+    button: z.enum(["primary", "secondary", "middle"]).optional(),
+    dx: z.number().finite().optional(),
+    dy: z.number().finite().optional(),
+    key: z.string().max(64).optional(),
+    text: z.string().max(4096).optional(),
+    ctrl: z.boolean().optional(),
+    alt: z.boolean().optional(),
+    shift: z.boolean().optional(),
+    meta: z.boolean().optional(),
+    width: z.number().positive().max(8192).optional(),
+    height: z.number().positive().max(8192).optional(),
+    scale: z.number().min(0.5).max(3).optional(),
+    path: z.string().max(4096).optional(),
+  })
+  .strict();
+export type PanelInputEvent = z.infer<typeof panelInputEvent>;
+
+/** Forwards one pointer/keyboard/resize/open event to the workspace's panel process. */
+export const craftPanelCommand = defineRpc({
+  name: "craft.panel.command",
+  input: z.object({ workspaceId: z.string().min(1), event: panelInputEvent }).strict(),
+  output: z.object({ ok: z.literal(true) }).strict(),
+});
+
+const craftScope = {
+  workspaceId: z.string().min(1),
+};
+
+/** Read the shared workspace project's overview from the stripped Craft Anything engine. */
+export const getCraftAnythingProject = defineRpc({
+  name: "get_craft_anything_project",
+  input: z.object({ ...craftScope }).strict(),
+  output: z.object({ project: z.string(), result: z.unknown() }).strict(),
+  agent: {
+    title: "Inspect the Craft Anything project",
+    description:
+      "Read the workspace's shared Craft Anything project record: session status, evidence, open unknowns and saved investigation memory. The open panel shows the same project.",
+  },
+});
+
+/** Open a local path (file, folder, app or website address) as an inspection target. */
+export const openCraftAnythingTarget = defineRpc({
+  name: "open_craft_anything_target",
+  input: z
+    .object({
+      ...craftScope,
+      path: z.string().min(1).max(4096),
+      mode: z.enum(["clean-room", "deep"]).default("clean-room"),
+    })
+    .strict(),
+  output: z.object({ result: z.unknown() }).strict(),
+  agent: {
+    title: "Open a Craft Anything target",
+    description:
+      "Open a web address (http or https) as a visitor in Clean room, or with mode deep (only for software the person owns or may examine) open a local file, folder or installed app to inspect it. Clean room is the default.",
+  },
+});
+
+/** Run any registered engine tool by id against the workspace's shared project. */
+export const runCraftAnythingTool = defineRpc({
+  name: "run_craft_anything_tool",
+  input: z
+    .object({
+      ...craftScope,
+      tool: z.string().regex(/^[a-z][a-z0-9_]{0,80}$/),
+      params: z.record(z.string(), z.unknown()).default({}),
+      mode: z.enum(["clean-room", "deep", "project"]).default("project"),
+    })
+    .strict(),
+  output: z.object({ result: z.unknown() }).strict(),
+  agent: {
+    title: "Run a Craft Anything inspection tool",
+    description:
+      "Call one inspection engine tool against the workspace's shared Craft Anything project. params is the tool's JSON input. The default mode follows the project (Clean room, where tools that look inside a target are refused); pass mode deep only for software the person owns or may examine. The result is saved to the same project the panel displays.",
+  },
 });

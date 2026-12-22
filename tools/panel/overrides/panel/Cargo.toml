@@ -1,0 +1,22 @@
+﻿[package]
+name = "craft-anything-panel"
+description = "Amble panel bridge for the stripped Craft Anything interface"
+version = "0.2.7"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-anything-engine = { workspace = true }
+craft-anything-ai = { workspace = true }
+craft-anything-ui-egui = { workspace = true }
+craft-anything-platform = { workspace = true }
+egui = { workspace = true }
+egui_kittest = { workspace = true, features = ["wgpu", "snapshot", "eframe"] }
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+png = "0.17"

@@ -1,8 +1,8 @@
 {
   "name": "@amble/craft-anything",
-  "version": "0.1.1",
+  "version": "0.2.7",
   "private": true,
-  "description": "Craft Anything tools for Amble agents: study software with real inspection tools and have your connected agent build your own version.",
+  "description": "The real Craft Anything inspection workbench in a workspace panel while Amble agents drive the same project with tools.",
   "license": "Apache-2.0",
   "files": [
     "paseo-plugin.json",
@@ -13,8 +13,11 @@
     "assets",
     "shared",
     "README.md",
+    "NOTICE.md",
     "THIRD_PARTY_NOTICES.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-craft-anything-MIT",
+    "LICENSE-craft-anything-APACHE"
   ],
   "type": "module",
   "peerDependencies": {
