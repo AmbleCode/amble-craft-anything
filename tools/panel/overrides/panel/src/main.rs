@@ -179,6 +179,11 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
     let mut seq: u64 = 0;
     let mut last_frame = Instant::now() - Duration::from_secs(1);
     let mut dirty = true;
+    let mut cursor = "default";
+    // Files sent by the viewer land here until upstream has copied them into a project.
+    let dropped_dir = config_dir.join("dropped");
+    let _ = std::fs::remove_dir_all(&dropped_dir);
+    let mut drops: u32 = 0;
     let mut last_poll = Instant::now();
     let stdin = std::io::stdin();
     let (tx, rx) = std::sync::mpsc::channel::<String>();
@@ -212,7 +217,12 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
                 }
                 "input" => {
                     if let Some(event) = command.get("event") {
-                        apply_input(&mut harness, event, size.scale);
+                        if event.get("kind").and_then(Value::as_str) == Some("drop") {
+                            drops += 1;
+                            drop_files(&mut harness, event, &dropped_dir.join(drops.to_string()));
+                        } else {
+                            apply_input(&mut harness, event, size.scale);
+                        }
                         changed = true;
                     }
                 }
@@ -222,7 +232,7 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
         // Apply queued input/resize before the next frame is rendered.
         if changed {
             harness.step();
-            forward_commands(&harness, &mut out)?;
+            forward_commands(&harness, &mut out, &mut cursor)?;
             dirty = true;
             last_poll = Instant::now();
         }
@@ -230,7 +240,7 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
         if last_poll.elapsed() >= Duration::from_millis(40) {
             last_poll = Instant::now();
             harness.step();
-            forward_commands(&harness, &mut out)?;
+            forward_commands(&harness, &mut out, &mut cursor)?;
             // Repaint immediately only while the egui app asks for near-term frames or after an
             // input/resize. This keeps an idle workbench from streaming frames continuously.
             let delay = harness
@@ -270,17 +280,104 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
     }
 }
 
-/// Copying text and opening a link happen on the screen the person is at, so the panel does them.
-fn forward_commands(harness: &Harness<'static, CraftApp>, out: &mut std::io::Stdout) -> Result<(), String> {
-    for command in &harness.output().platform_output.commands {
-        let line = match command {
-            egui::OutputCommand::CopyText(text) => json!({"type": "copy", "text": text}),
-            egui::OutputCommand::OpenUrl(open) => json!({"type": "openUrl", "url": open.url}),
-            _ => continue,
-        };
+/// Copying text, opening a link, choosing files and the mouse cursor happen on the screen the
+/// person is at, so the panel does them.
+fn forward_commands(harness: &Harness<'static, CraftApp>, out: &mut std::io::Stdout, cursor: &mut &'static str) -> Result<(), String> {
+    let output = &harness.output().platform_output;
+    let mut lines = Vec::new();
+    for command in &output.commands {
+        match command {
+            egui::OutputCommand::CopyText(text) => lines.push(json!({"type": "copy", "text": text})),
+            egui::OutputCommand::OpenUrl(open) if open.url == "amble:pick-files" => lines.push(json!({"type": "pickFiles"})),
+            egui::OutputCommand::OpenUrl(open) => lines.push(json!({"type": "openUrl", "url": open.url})),
+            _ => {}
+        }
+    }
+    let now = css_cursor(output.cursor_icon);
+    if now != *cursor {
+        *cursor = now;
+        lines.push(json!({"type": "cursor", "cursor": now}));
+    }
+    for line in lines {
         writeln!(out, "{line}").and_then(|()| out.flush()).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn css_cursor(icon: egui::CursorIcon) -> &'static str {
+    use egui::CursorIcon as C;
+    match icon {
+        C::PointingHand => "pointer",
+        C::Text => "text",
+        C::Grab => "grab",
+        C::Grabbing => "grabbing",
+        C::ResizeHorizontal | C::ResizeEast | C::ResizeWest => "ew-resize",
+        C::ResizeVertical | C::ResizeNorth | C::ResizeSouth => "ns-resize",
+        C::ResizeNwSe => "nwse-resize",
+        C::ResizeNeSw => "nesw-resize",
+        C::ResizeColumn => "col-resize",
+        C::ResizeRow => "row-resize",
+        C::NotAllowed | C::NoDrop => "not-allowed",
+        C::Wait => "wait",
+        C::Progress => "progress",
+        C::Move | C::AllScroll => "move",
+        C::Crosshair => "crosshair",
+        C::Help => "help",
+        _ => "default",
+    }
+}
+
+#[derive(Debug)]
+struct ViewerFile(PathBuf);
+
+impl egui::DroppedFile for ViewerFile {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Writes the viewer's files under `dir` and drops them on the app, which attaches or opens them
+/// as it does a file dragged onto its window.
+fn drop_files(harness: &mut Harness<'static, CraftApp>, event: &Value, dir: &std::path::Path) {
+    let files = event.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    for (index, file) in files.iter().enumerate() {
+        let text = |key: &str| file.get(key).and_then(Value::as_str).unwrap_or_default();
+        // The name is the viewer's: only its last part is used, in a folder of its own.
+        let Some(name) = std::path::Path::new(text("name")).file_name() else { continue };
+        let folder = dir.join(index.to_string());
+        let Some(bytes) = unbase64(text("data")) else { continue };
+        let path = folder.join(name);
+        if std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&path, bytes)).is_ok() {
+            harness.input_mut().dropped_files.push(Arc::new(ViewerFile(path)));
+        }
+    }
+}
+
+fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut count) = (0u32, 0u32);
+    for byte in text.bytes().take_while(|b| *b != b'=') {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Some(out)
 }
 
 fn apply_input(harness: &mut Harness<'static, CraftApp>, event: &Value, scale: f32) {
