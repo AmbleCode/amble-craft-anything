@@ -14,7 +14,7 @@ desktop app are not used.
 - **Tools for agents**: on every agent open, `index.server.ts` adds a `craft_anything` stdio MCP
   server (`craft-anything-cli mcp --clean-room --project <workspace>/craft-anything.cany`). It is
   attached only to agents started from the panel (label `craft-anything/enabled`), or to every
-  agent when you turn on **Offer to every agent**.
+  agent that supports MCP servers when you turn on **Offer to every agent**.
 - **Start a project**: pick a connected agent, a kind, a target and a request. The panel creates an
   agent in the current workspace with a Study, Build, Check, Ready prompt. Questions and approvals
   happen in that agent's conversation, under its provider's permission flow.
