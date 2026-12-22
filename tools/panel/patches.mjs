@@ -47,6 +47,21 @@ export function applyPatches(root) {
     "",
   );
 
+  // The panel is a tab in Amble, not a window: no window buttons that would do nothing, and no
+  // room left for macOS's own.
+  replace(
+    ui("titlebar.rs"),
+    `pub const NATIVE_FRAME: bool = cfg!(target_os = "macos");`,
+    `pub const NATIVE_FRAME: bool = false;`,
+  );
+  replace(
+    ui("titlebar.rs"),
+    `            if !NATIVE_FRAME {
+                if window_button(ui, "x", "Close", true).clicked() {`,
+    `            if false {
+                if window_button(ui, "x", "Close", true).clicked() {`,
+  );
+
   // "Amble agent" is one more agent upstream drives over the Agent Client Protocol.
   const ai = (name) => path.join("crates", "ai", "src", "cli_agents", name);
   replace(

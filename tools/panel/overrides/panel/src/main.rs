@@ -170,6 +170,8 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
             let mut app = CraftApp::new(engine, hub);
             app.persist = true;
             app.headless = false;
+            // Advanced mode's title bar and chat start on the one AI there is.
+            app.state.backend = Some("Amble agent".into());
             app
         });
     harness.set_pixels_per_point(scale);
