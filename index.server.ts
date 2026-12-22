@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginHandlerContext, PluginServerContext } from "@amble/plugin/server";
 import {
   craftInspect,
   craftInstall,

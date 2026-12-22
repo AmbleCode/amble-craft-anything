@@ -8,14 +8,14 @@ import {
   type ReactElement,
 } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useRpc, useSubscription, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import type { PluginTheme } from "@getpaseo/plugin";
+import { useRpc, useSubscription, type PluginWorkspacePanelProps } from "@amble/plugin/client";
+import type { PluginTheme } from "@amble/plugin";
 import {
   ScrollView,
   SettingsAction,
   SettingsCard,
   SettingsSection,
-} from "@getpaseo/plugin/client/ui";
+} from "@amble/plugin/client/ui";
 import {
   craftInstall,
   craftPanelCommand,

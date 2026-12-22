@@ -1,4 +1,4 @@
-import { defineRpc, defineSubscription } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@amble/plugin";
 import { z } from "zod";
 
 export const CRAFT_LABEL = "craft-anything/enabled";

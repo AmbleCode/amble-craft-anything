@@ -1,4 +1,4 @@
-import type { PluginClientContext } from "@getpaseo/plugin/client";
+import type { PluginClientContext } from "@amble/plugin/client";
 import { CraftPanel } from "./client/panel";
 
 export default function contribute(client: PluginClientContext) {
