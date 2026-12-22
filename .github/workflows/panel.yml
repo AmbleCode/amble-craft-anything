@@ -64,9 +64,19 @@ jobs:
         run: |
           node scripts/sync-upstream.mjs
           node scripts/sync-upstream.mjs --check
+      # The fonts upstream's own releases embed, at the commit its release workflow pins. Without
+      # them Chinese, Korean, Arabic, Thai and other scripts draw as boxes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+          path: craft-fonts
+          persist-credentials: false
       - name: Build and package
         shell: bash
         env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
           TARGET: ${{ matrix.target }}
           NAME: ${{ matrix.name }}
         run: |
@@ -77,7 +87,11 @@ jobs:
           [[ "$RUNNER_OS" == Windows ]] && suffix=".exe"
           node tools/panel/build.mjs --work "$temp/tree" ${TARGET:+--target "$TARGET"} \
             --out "$temp/pkg/craft-anything-panel$suffix"
-          mkdir -p "$temp/dist"
+          mkdir -p "$temp/dist" "$temp/pkg/font-licenses"
+          cp craft-fonts/ATTRIBUTION.md "$temp/pkg/font-licenses/"
+          for licence in craft-fonts/fonts/*/OFL.txt; do
+            cp "$licence" "$temp/pkg/font-licenses/$(basename "$(dirname "$licence")")-OFL.txt"
+          done
           # macOS binaries are joined into one universal archive by the next job.
           [[ "$RUNNER_OS" == macOS ]] && exit 0
           cd "$temp/pkg"
@@ -131,6 +145,7 @@ jobs:
             lipo -create -output "pkg/$name" "x64/$name" "arm64/$name"
             chmod +x "pkg/$name"
           done
+          cp -R x64/font-licenses pkg/
           asset="craft-anything-panel-$version-macos-universal.zip"
           ditto -c -k pkg "dist/$asset"
           cd dist && shasum -a 256 "$asset" | tee "$asset.sha256"
