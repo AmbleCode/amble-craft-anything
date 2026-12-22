@@ -13,7 +13,7 @@ describe("release pin", () => {
     const pkg = JSON.parse(await readFile(path.join(__dirname, "..", "package.json"), "utf8"));
     expect(pkg.version).toBe(CRAFT_ANYTHING_VERSION);
     expect(CRAFT_ANYTHING_TAG).toBe(`craft-anything-v${CRAFT_ANYTHING_VERSION}`);
-    const manifest = JSON.parse(await readFile(path.join(__dirname, "..", "paseo-plugin.json"), "utf8"));
+    const manifest = JSON.parse(await readFile(path.join(__dirname, "..", "amble-plugin.json"), "utf8"));
     expect(manifest.id).toBe("craft-anything");
     expect(manifest.category).toBe("addon");
   });

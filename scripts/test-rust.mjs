@@ -2,7 +2,7 @@
 // Runs the inherited upstream `cargo test` suites against the Amble panel build layout:
 // upstream/ + tools/panel/overrides/ai (replacing crates/ai) + overrides/panel + patches.mjs.
 //
-//   node scripts/test-rust.mjs [--work <dir>] [--target-dir <dir>] [--crates a,b] [--include-ui]
+//   node scripts/test-rust.mjs [--work <dir>] [--target-dir <dir>] [--crates a,b]
 //                              [--jobs <n>] [--keep-going] [--list] [--prepare-only]
 //
 // One cargo process at a time, a bounded number of build jobs and test threads (the defaults keep
@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { addonRoot, prepareAmbleTree } from "./prepare-amble-tree.mjs";
-import { EXCLUDED, INCLUDED, OPT_IN } from "./rust-crates.mjs";
+import { EXCLUDED, INCLUDED } from "./rust-crates.mjs";
 
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(name);
@@ -28,13 +28,10 @@ const wanted = value("--crates", "")
   .split(",")
   .map((name) => name.trim())
   .filter(Boolean);
-const plan = [...INCLUDED, ...(flag("--include-ui") || wanted.length ? OPT_IN : [])].filter(
-  (entry) => wanted.length === 0 || wanted.includes(entry.crate),
-);
+const plan = INCLUDED.filter((entry) => wanted.length === 0 || wanted.includes(entry.crate));
 
 if (flag("--list")) {
   for (const entry of plan) console.log(`run      ${entry.crate}`);
-  for (const entry of OPT_IN) if (!plan.includes(entry)) console.log(`opt-in   ${entry.crate}`);
   for (const entry of EXCLUDED) console.log(`excluded ${entry.crate}`);
   process.exit(0);
 }

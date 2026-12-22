@@ -1,0 +1,65 @@
+name: Tests
+
+# Runs the add-on's own TypeScript tests and the inherited upstream Rust suites against the Amble
+# panel build layout (pinned upstream + the crates/ai override + Amble's patches). Uses no secrets
+# and never publishes. docs/test-inheritance.md explains which upstream crates run and why.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript:
+    name: TypeScript tests, typecheck and upstream pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      # upstream/ is not committed in this repository; fetch the exact pinned commit and verify it.
+      - name: Fetch the pinned upstream baseline
+        run: |
+          node scripts/sync-upstream.mjs
+          git diff --exit-code UPSTREAM.json
+          node scripts/sync-upstream.mjs --check
+      - run: npm run typecheck
+      - run: npm test
+
+  rust:
+    name: Inherited upstream Rust tests (Amble layout)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+      - name: Fetch the pinned upstream baseline
+        run: |
+          node scripts/sync-upstream.mjs
+          node scripts/sync-upstream.mjs --check
+      - name: cargo test, one crate at a time
+        run: node scripts/test-rust.mjs --work "$RUNNER_TEMP/craft-amble-tree" --keep-going --jobs 4

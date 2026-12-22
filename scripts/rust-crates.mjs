@@ -22,16 +22,12 @@ export const INCLUDED = [
   },
 ];
 
-/** Compiles and links the egui/wgpu stack; opt in with --include-ui. */
-export const OPT_IN = [
+export const EXCLUDED = [
   {
     crate: "craft-anything-ui-egui",
-    panel: true,
-    note: "egui interface, snapshot tests drive wgpu through egui_kittest and need a GPU adapter",
+    reason:
+      "Its unit tests and example use craft_anything_ai::rebuild::StandIns, a test double the Amble ai override does not provide, so they do not compile in the Amble layout (E0433 in src/project.rs). Its snapshot tests also need a graphics adapter. Found by running it; see docs/test-inheritance.md.",
   },
-];
-
-export const EXCLUDED = [
   {
     crate: "craft-anything-panel",
     reason:
@@ -56,4 +52,4 @@ export const EXCLUDED = [
   },
 ];
 
-export const ALL_MEMBERS = [...INCLUDED, ...OPT_IN, ...EXCLUDED].map((entry) => entry.crate);
+export const ALL_MEMBERS = [...INCLUDED, ...EXCLUDED].map((entry) => entry.crate);
