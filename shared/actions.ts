@@ -121,7 +121,10 @@ export const craftPanelCommand = defineRpc({
   output: z.object({ ok: z.literal(true) }).strict(),
 });
 
+// The host fills both in for agent operations and refuses to load an add-on whose operations
+// do not require them.
 const craftScope = {
+  projectId: z.string().min(1),
   workspaceId: z.string().min(1),
 };
 
