@@ -31,6 +31,15 @@ export function applyPatches(root) {
         i18n::set_language(&settings.language);`,
   );
 
+  // The only AI is the Amble agent: upstream's search for keys, local servers and coding CLIs on
+  // this computer offers none. A CLI it found would build outside Amble and its permissions.
+  replace(
+    ui("lib.rs"),
+    `        let hub = self.hub.clone();
+        self.jobs.spawn("Look for AI on this computer", true, move |_| Ok(Done::Detected(hub.detect_report(), hub.detect_hints())));`,
+    `        self.jobs.spawn("Look for AI on this computer", true, move |_| Ok(Done::Detected(Default::default(), Vec::new())));`,
+  );
+
   // Provider accounts and API keys belong to Amble's own settings.
   replace(
     ui("settings_ui.rs"),

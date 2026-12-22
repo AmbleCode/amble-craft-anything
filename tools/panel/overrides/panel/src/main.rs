@@ -136,6 +136,11 @@ fn panel_session(project: Option<PathBuf>, projects: Option<PathBuf>, config_dir
         serde_json::to_string(&program.to_string_lossy()).map_err(|e| e.to_string())?
     );
     settings.ai = toml::from_str(&ai).map_err(|e| e.to_string())?;
+    // Upstream reads this file instead of the session while the session is busy. Unsaved, a first
+    // run finds no AI there and takes whichever coding CLI is on this computer.
+    if Settings::saved_in(config_dir).is_some() {
+        settings.save_to(&config_dir.join("config.toml")).map_err(|e| e.message)?;
+    }
     let mut session = Session::new(settings);
     if let Some(root) = project {
         let opened = if root.exists() { Project::open(&root) } else { Project::create(&root, "Craft Anything", Purpose::default()) };

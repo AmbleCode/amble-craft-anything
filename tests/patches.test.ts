@@ -74,6 +74,7 @@ describe("tools/panel/patches.mjs against the pinned upstream", () => {
     expect(await read("ui-egui/src/state.rs")).toContain("Screen::Home");
     expect(await read("ai/src/cli_agents/acp.rs")).toContain('("amble", &["acp"]),');
     expect(await read("ai/src/cli_agents/mod.rs")).toContain('"Amble agent"');
+    expect(await read("ui-egui/src/lib.rs")).not.toContain("hub.detect_report()");
   });
 
   it("fails loudly when an anchor is gone, so an upstream bump cannot slip through", async () => {
