@@ -22,6 +22,7 @@ const EXPECTED = [
   "index.client.tsx",
   "index.server.ts",
   "package.json",
+  "server/agent-bridge.ts",
   "server/cli.ts",
   "server/inspect.ts",
   "server/install.ts",
