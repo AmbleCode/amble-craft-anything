@@ -1,67 +1,188 @@
 import path from "node:path";
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginHandlerContext, PluginServerContext } from "@amble/plugin/server";
 import {
-  CRAFT_LABEL,
   craftInspect,
   craftInstall,
+  craftPanelCommand,
+  craftPanelEvents,
   craftRemove,
   craftStatus,
+  getCraftAnythingProject,
+  openCraftAnythingTarget,
+  runCraftAnythingTool,
 } from "./shared/actions";
-import { craftSettings, type CraftSettings } from "./shared/settings";
 import { readStatus, resolveCli } from "./server/cli";
 import { inspectProject } from "./server/inspect";
 import { installCraftAnything, removeCraftAnything } from "./server/install";
-import { mcpServerFor } from "./server/mcp";
-import { dataDirectory } from "./server/paths";
+import { PanelManager } from "./server/panel";
+import { dataDirectory, legacyDataDirectories, migrateLegacyData } from "./server/paths";
 
-const SERVER_NAME = "craft_anything";
+async function workspaceDirectory(
+  amble: PluginHandlerContext["amble"],
+  workspaceId: string,
+): Promise<string> {
+  const workspace = amble.workspaces.ref(workspaceId);
+  const directory = workspace.directory ?? (await workspace.refresh())?.workspaceDirectory ?? null;
+  if (!directory) throw new Error("This workspace has no folder on this computer.");
+  return directory;
+}
+
+/** The panel binary prints {"error": "text"} or {"error": ToolError} with a `message` field. */
+function errorText(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object") {
+    const { message, remediation } = error as { message?: unknown; remediation?: unknown };
+    if (typeof message === "string" && message)
+      return typeof remediation === "string" && remediation ? `${message} ${remediation}` : message;
+    return JSON.stringify(error);
+  }
+  return String(error);
+}
 
 export default function contribute(server: PluginServerContext) {
   const root = dataDirectory();
-  const settings = server.registerSettings(craftSettings);
-  const current = async (): Promise<CraftSettings> => {
-    const state = await settings.read();
-    return state.status === "ready" ? state.values : craftSettings.schema.parse({});
-  };
+  // Earlier versions kept their data under the old home (~/.paseo); copy it over once.
+  migrateLegacyData(root, legacyDataDirectories());
+  const panels = new PanelManager(root);
+
+  async function runTool(
+    amble: PluginHandlerContext["amble"],
+    workspaceId: string,
+    tool: string,
+    params: Record<string, unknown>,
+    mode: "clean-room" | "deep" | "project",
+    timeoutMs: number,
+  ): Promise<unknown> {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const project = path.join(directory, "craft-anything.cany");
+    const cli = await resolveCli(root);
+    if (!cli) throw new Error("Install the Craft Anything panel first.");
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const run = promisify(execFile);
+    const args = ["--call-tool", tool, "--project", project, "--params", JSON.stringify(params)];
+    if (mode !== "project") args.push("--mode", mode);
+    const { stdout } = await run(cli.path, args, {
+      timeout: timeoutMs,
+      windowsHide: true,
+      maxBuffer: 16 * 1024 * 1024,
+      env: { ...process.env, CRAFT_ANYTHING_CONFIG_DIR: path.join(root, "config") },
+    });
+    const parsed: unknown = JSON.parse(stdout);
+    if (parsed && typeof parsed === "object" && "error" in parsed) {
+      throw new Error(errorText((parsed as { error: unknown }).error));
+    }
+    return parsed;
+  }
 
   server.handle(craftStatus, () => readStatus(root));
   server.handle(craftInstall, async () => {
     await installCraftAnything({ root });
+    panels.dispose();
     return readStatus(root);
   });
   server.handle(craftRemove, async () => {
+    panels.dispose();
     await removeCraftAnything(root);
     return readStatus(root);
   });
 
-  server.handle(craftInspect, async ({ workspaceId, view }, { paseo }) => {
+  server.handle(craftInspect, async ({ workspaceId, view }, { amble }) => {
     // The directory comes from the host's own record of the workspace, never from the caller.
-    const workspace = paseo.workspaces.ref(workspaceId);
-    const directory =
-      workspace.directory ?? (await workspace.refresh())?.workspaceDirectory ?? null;
-    if (!directory) throw new Error("This workspace has no folder on this computer.");
+    const directory = await workspaceDirectory(amble, workspaceId);
     const cli = await resolveCli(root);
     if (!cli) throw new Error("Install the Craft Anything tools first.");
     return inspectProject({ cli: cli.path, workspaceDirectory: directory, view });
   });
 
-  // Every agent open re-derives the server, so a provider the person already connected in Amble
-  // runs the tools under its own permissions. Nothing is attached unless the CLI is installed and
-  // the agent was started here (label) or the owner offered the tools to every agent.
-  const removeHook = server.addHook("agent.open.before", async ({ request }) => {
-    if (request.purpose === "history") return;
-    const values = await current();
-    if (request.labels[CRAFT_LABEL] !== "true" && !values.allAgents) return;
-    const cli = await resolveCli(root);
-    if (!cli) return;
-    // Evidence stays with the workspace so a resumed agent finds its earlier findings.
-    const project = path.join(request.cwd, "craft-anything.cany");
+  server.handle(craftPanelEvents, async ({ workspaceId }, { amble, push, signal }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    await panels.stream(workspaceId, directory, (frame) => void push(frame), signal);
+  });
+
+  server.handle(craftPanelCommand, async ({ workspaceId, event }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    await panels.command(workspaceId, directory, event);
+    return { ok: true as const };
+  });
+
+  server.handle(getCraftAnythingProject, async ({ workspaceId }, { amble }) => {
+    // Clean-room-safe read tools over the shared .cany project record; none look inside a target.
+    // Run one at a time: every call also appends an entry to the project journal.
+    const session = await runTool(
+      amble,
+      workspaceId,
+      "core_session_show",
+      {},
+      "clean-room",
+      30_000,
+    );
+    const evidence = await runTool(
+      amble,
+      workspaceId,
+      "core_evidence_show",
+      { detail: "summary" },
+      "clean-room",
+      30_000,
+    );
+    const unknowns = await runTool(
+      amble,
+      workspaceId,
+      "core_unknowns_show",
+      {},
+      "clean-room",
+      30_000,
+    );
+    const investigation = await runTool(
+      amble,
+      workspaceId,
+      "core_investigation_show",
+      {},
+      "clean-room",
+      30_000,
+    );
     return {
-      ...request,
-      mcpServers: { ...request.mcpServers, [SERVER_NAME]: mcpServerFor(cli.path, values, project) },
+      project: "craft-anything.cany",
+      result: { session, evidence, unknowns, investigation },
     };
   });
+
+  server.handle(openCraftAnythingTarget, async ({ workspaceId, path: target, mode }, { amble }) => {
+    const isWeb = /^https?:\/\//iu.test(target);
+    if (isWeb) {
+      // Websites open as a visitor in Clean room; Deep mode adds reading the page's source.
+      const result = await runTool(
+        amble,
+        workspaceId,
+        "web_site_open",
+        { url: target },
+        mode,
+        120_000,
+      );
+      return { result };
+    }
+    if (mode !== "deep") {
+      throw new Error(
+        'Opening a local file, folder or app reads the original, so Clean room does not allow it. Pass mode "deep" only for software the person owns or may examine.',
+      );
+    }
+    const result = await runTool(
+      amble,
+      workspaceId,
+      "core_target_open",
+      { path: target },
+      mode,
+      120_000,
+    );
+    return { result };
+  });
+
+  server.handle(runCraftAnythingTool, async ({ workspaceId, tool, params, mode }, { amble }) => {
+    const result = await runTool(amble, workspaceId, tool, params, mode, 120_000);
+    return { result };
+  });
+
   return () => {
-    removeHook();
+    panels.dispose();
   };
 }

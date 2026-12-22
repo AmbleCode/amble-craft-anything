@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@amble/plugin": ["tests/support/amble-plugin-sdk/index.ts"],
+      "@amble/plugin/server": ["tests/support/amble-plugin-sdk/server.ts"]
+    }
+  },
+  "include": ["index.server.ts", "server/**/*.ts", "shared/**/*.ts", "tests/**/*.ts"]
+}

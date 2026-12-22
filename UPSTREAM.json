@@ -1,0 +1,8 @@
+{
+  "repository": "storytold/craft-anything",
+  "commit": "aa1e775e20ccd618ba176ff62dddbe74534615c4",
+  "workspaceVersion": "0.7.0",
+  "pinnedAt": "2026-12-16",
+  "treeDigest": "1657b21f2bae2ee2f4b2e8d077f9b46a90cdf475e2d245186eaa8abd3368bf4e",
+  "note": "Baseline upstream source. The Amble panel changes are applied by tools/panel/patches at build time and are not edits to this folder. treeDigest is the SHA-256 over sorted file paths and bytes (see scripts/sync-upstream.mjs)."
+}

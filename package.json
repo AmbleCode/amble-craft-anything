@@ -1,11 +1,11 @@
 {
   "name": "@amble/craft-anything",
-  "version": "0.1.1",
+  "version": "0.2.7",
   "private": true,
-  "description": "Craft Anything tools for Amble agents: study software with real inspection tools and have your connected agent build your own version.",
+  "description": "The real Craft Anything inspection workbench in a workspace panel while Amble agents drive the same project with tools.",
   "license": "Apache-2.0",
   "files": [
-    "paseo-plugin.json",
+    "amble-plugin.json",
     "index.client.tsx",
     "index.server.ts",
     "client",
@@ -13,14 +13,28 @@
     "assets",
     "shared",
     "README.md",
+    "NOTICE.md",
     "THIRD_PARTY_NOTICES.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-craft-anything-MIT",
+    "LICENSE-craft-anything-APACHE"
   ],
   "type": "module",
   "peerDependencies": {
-    "@getpaseo/plugin": ">=0.11.2",
+    "@amble/plugin": ">=0.11.2",
     "react": ">=19 <20",
     "react-native": ">=0.81 <0.84",
     "zod": "^4.0.0"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:rust": "node scripts/test-rust.mjs",
+    "typecheck": "tsc -p tsconfig.tests.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.16.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.6",
+    "zod": "4.6.7"
   }
 }

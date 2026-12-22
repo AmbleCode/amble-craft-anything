@@ -6,13 +6,13 @@ import type { InspectView } from "../shared/actions";
 
 const run = promisify(execFile);
 
-/** Fixed, read-only commands. Nothing from the caller reaches the command line but the view name. */
-const COMMANDS: Record<InspectView, readonly string[]> = {
-  overview: ["core-session-show"],
-  evidence: ["core-evidence-show", "--detail", "summary"],
-  unknowns: ["core-unknowns-show"],
-  investigation: ["core-investigation-show"],
-  journal: ["core-journal-read"],
+/** Fixed, read-only engine tools for each panel view. */
+const VIEWS: Record<InspectView, { tool: string; params: Record<string, unknown> }> = {
+  overview: { tool: "core_session_show", params: {} },
+  evidence: { tool: "core_evidence_show", params: { detail: "summary" } },
+  unknowns: { tool: "core_unknowns_show", params: {} },
+  investigation: { tool: "core_investigation_show", params: {} },
+  journal: { tool: "core_journal_read", params: {} },
 };
 
 export const PROJECT_FOLDER = "craft-anything.cany";
@@ -30,7 +30,17 @@ export async function inspectProject(options: {
     return { exists: false, data: null };
   }
   // Clean room is passed explicitly: these views never read inside a target.
-  const args = ["--project", project, "--clean-room", ...COMMANDS[options.view]];
+  const view = VIEWS[options.view];
+  const args = [
+    "--call-tool",
+    view.tool,
+    "--project",
+    project,
+    "--params",
+    JSON.stringify(view.params),
+    "--mode",
+    "clean-room",
+  ];
   const { stdout } = await run(options.cli, args, {
     timeout: 20_000,
     windowsHide: true,

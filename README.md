@@ -1,38 +1,60 @@
 # Amble Craft Anything
 
-An optional add-on that wraps [Craft Anything](https://github.com/storytold/craft-anything)
-(MIT OR Apache-2.0): real inspection tools for websites, apps and games, offered to the agents you
-already connected in Amble. The agent you pick is the builder; Craft Anything's own builder and
-desktop app are not used.
+An optional add-on that embeds the actual [Craft Anything](https://github.com/storytold/craft-anything)
+application (MIT OR Apache-2.0, pinned at `aa1e775e20ccd618ba176ff62dddbe74534615c4`) and removes
+upstream's own agent/builder/chat/model-key layer. Your Amble workspace agent is the only agent and
+operates the same workspace project through Craft Anything tools while the full inspection
+workbench runs in the workspace panel.
 
 ## What it does
 
-- **Install**: the panel downloads the pinned Craft Anything release for this computer, checks its
-  SHA-256 against `shared/release.ts`, and unpacks it into
-  `$PASEO_HOME/plugin-data/craft-anything`. A `craft-anything-cli` already on your PATH is used
-  when nothing is installed. Nothing is downloaded until you press the button.
-- **Tools for agents**: on every agent open, `index.server.ts` adds a `craft_anything` stdio MCP
-  server (`craft-anything-cli mcp --clean-room --project <workspace>/craft-anything.cany`). It is
-  attached only to agents started from the panel (label `craft-anything/enabled`), or to every
-  agent when you turn on **Offer to every agent**.
-- **Start a project**: pick a connected agent, a kind, a target and a request. The panel creates an
-  agent in the current workspace with a Study, Build, Check, Ready prompt. Questions and approvals
-  happen in that agent's conversation, under its provider's permission flow.
+- **Real upstream interface**: the panel hosts the actual upstream `crates/ui-egui` workbench
+  through a small native bridge binary (`craft-anything-panel`) built from the pinned source with
+  the reviewed patches in `tools/panel/`. It opens on the inspection workbench (targets, functions,
+  strings, imports, sections, classes, modules, resources, saved findings, evidence, unknowns,
+  jobs and log).
+- **Installed on demand**: press **Download and install** in the panel (or open it from workspace
+  panels / Command Center). The add-on downloads the pinned Amble-built panel archive for this
+  computer, verifies its SHA-256 and unpacks it into the plugin data folder. Nothing downloads
+  until you ask. A `craft-anything-panel` already on `PATH` is used as a fallback.
+- **Agent tools**: workspace agents discover `get_craft_anything_project`,
+  `open_craft_anything_target` and `run_craft_anything_tool`. They act on the same
+  `craft-anything.cany` project folder inside the workspace that the panel displays. Clean room is
+  the default; Deep mode is explicit.
+- **No upstream AI**: there is no provider picker, API-key field, model setting, chat composer,
+  coding-agent detection or upstream builder. Upstream's `crates/ai` is replaced at build time by
+  a type-only compatibility shim with no network, credentials, agent loop or rebuild code.
+
+## Source, updates and checks
+
+- `upstream/` is the unmodified upstream baseline. `UPSTREAM.json` pins the repository, commit,
+  workspace version and tree digest; `UPSTREAM.md` records the baseline and Amble changes.
+- `node scripts/sync-upstream.mjs --check` verifies the baseline; `node scripts/sync-upstream.mjs`
+  fetches a newly pinned commit and updates the digest for review.
+- `tools/panel/build.mjs` copies the baseline to a temporary worktree, applies the reviewed
+  overrides and `tools/panel/patches.mjs` replacements, and builds `craft-anything-panel`.
+- `.github/workflows/craft-anything-panel.yml` compiles/checks the stripped panel in GitHub
+  Actions. The add-on release target is `0.2.7` (`craft-anything-v0.2.7`); it does not touch
+  `0.2.6` releases.
 
 ## Safety defaults
 
-- Clean room is the default and is passed explicitly, so a desktop setting cannot widen it. Deep
-  mode is a setting on this panel.
-- Tools that run code or change a device stay off unless **Allow tools to run code** is on.
-- Clean room limits what Craft Anything's tools offer. It is not an operating-system sandbox: the
-  connected agent still acts with its own permissions.
+- Clean room is the default for `open_craft_anything_target` and for the workbench. Deep mode is
+  explicit and only for software you own or may examine.
+- Tools that would run code or change a device keep upstream's consent behaviour and are refused
+  unless the project/person allows them. The add-on is trusted, unsandboxed code; review the source
+  first.
 - Use it only on software you own or may examine.
 
 ## Verification
 
-`tests/craft.test.ts` covers the release pins, checksum refusal, host allow-list, MCP arguments and
-prompt quoting. The Windows x64 archive was opened and its CLI answered an MCP `initialize` in
-clean-room mode; the macOS universal archive was opened on macOS 26.6.2 (arm64) and its CLI
-answered the same handshake. The Linux archive's layout and all pinned hashes were verified, but
-its CLI is glibc-linked and was not run on the musl-only Linux runtime available here. The
-end-to-end agent flow in a running Amble host has not been exercised.
+`tests/craft.test.ts` covers the release pins, checksum refusal, download host allow-list and install
+layout; `tests/inspect.test.ts` covers the read-only project inspector without creating missing
+projects. The stripped native bridge compiles in GitHub Actions (`Craft Anything panel build`), and
+the release asset workflow builds the five platform archives and their SHA-256 sums.
+
+Not yet exercised: starting the panel binary inside an installed Amble host, rendering its egui
+frames in the panel canvas, and an end-to-end workspace agent call through
+`get_craft_anything_project`, `open_craft_anything_target` and `run_craft_anything_tool`. The
+release acceptance records under `release/extension-acceptance/craft-anything/` are therefore not
+updated for 0.2.7 until those installed-host checks run. See `UPSTREAM.md` too.
