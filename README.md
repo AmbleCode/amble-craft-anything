@@ -19,6 +19,8 @@ workspace panel, with Amble's agents as its AI.
   questions, game files and the workbench are upstream's. **Start** builds with the Amble agent
   chosen under **Agent** in the panel's setup, under that agent's own permissions. Only ready
   agents that take MCP tools are offered. Builds go to `craft-anything/` in the workspace.
+- **You answer every permission request**: what the agent asks for stays pending in its chat in
+  Amble, and the panel says it is waiting. Craft Anything's own approval rules answer nothing.
 - **Agent tools**: workspace agents discover `get_craft_anything_project`,
   `open_craft_anything_target` and `run_craft_anything_tool`. They act on the same
   `craft-anything.cany` project folder inside the workspace that the panel displays. Clean room is
