@@ -23,12 +23,14 @@ const EXPECTED = [
   "index.server.ts",
   "package.json",
   "server/agent-bridge.ts",
-  "server/cli.ts",
+      "server/agent-choice.ts",
+      "server/cli.ts",
   "server/inspect.ts",
   "server/install.ts",
   "server/panel.ts",
   "server/paths.ts",
   "shared/actions.ts",
+      "shared/agents.ts",
   "shared/release.ts",
 ];
 

@@ -38,16 +38,16 @@ describe("Rust crate classification (scripts/rust-crates.mjs)", () => {
     for (const entry of INCLUDED) expect(entry.note.length, entry.crate).toBeGreaterThan(5);
   });
 
-  it("tests the override crate and runs the cheap crates before the heavy ones", () => {
+  it("tests the patched AI crate and runs the cheap crates before the heavy ones", () => {
     const order = INCLUDED.map((entry: { crate: string }) => entry.crate);
     expect(order).toContain("craft-anything-ai");
     expect(order.indexOf("craft-anything-evidence")).toBeLessThan(order.indexOf("craft-anything-formats"));
     expect(order.indexOf("craft-anything-formats")).toBeLessThan(order.indexOf("craft-anything-engine"));
   });
 
-  it("excludes the UI crate because its tests need the removed AI layer's test double", () => {
+  it("excludes the UI crate because its tests need a graphics adapter", () => {
     const ui = EXCLUDED.find((entry: { crate: string }) => entry.crate === "craft-anything-ui-egui");
-    expect(ui?.reason).toContain("StandIns");
+    expect(ui?.reason).toContain("graphics adapter");
     expect(INCLUDED.map((entry: { crate: string }) => entry.crate)).not.toContain("craft-anything-ui-egui");
   });
 

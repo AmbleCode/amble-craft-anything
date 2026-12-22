@@ -5,6 +5,10 @@ import type { PluginRpcContract, PluginSubscriptionContract } from "./index";
 export interface PluginHandlerContext {
   /** The host handle on workspaces (the host also passes the same object as `paseo`). */
   amble: {
+    agents: {
+      create(options: never): Promise<unknown>;
+      ref(id: string): unknown;
+    };
     workspaces: {
       ref(id: string): {
         directory?: string | null;

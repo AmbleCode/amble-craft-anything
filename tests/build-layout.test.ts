@@ -17,39 +17,26 @@ describe("the Amble panel build layout", () => {
   }, 120_000);
   afterAll(() => rm(path.dirname(work), { recursive: true, force: true }));
 
-  it("replaces crates/ai with the override and adds the panel crate", async () => {
-    const manifest = await readFile(path.join(work, "crates", "ai", "Cargo.toml"), "utf8");
-    expect(manifest).toBe(await readFile(path.join(addon, "tools/panel/overrides/ai/Cargo.toml"), "utf8"));
-    expect(await readdir(path.join(work, "crates", "ai", "src"))).toEqual(["lib.rs"]);
+  it("keeps upstream's AI crate and adds the panel crate", async () => {
+    const ai = await readFile(path.join(work, "crates", "ai", "Cargo.toml"), "utf8");
+    expect(ai).toBe(await readFile(path.join(addon, "upstream/crates/ai/Cargo.toml"), "utf8"));
     expect(await readFile(path.join(work, "apps/craft-anything-panel/Cargo.toml"), "utf8")).toContain(
       'name = "craft-anything-panel"',
     );
-    // the workspace picks up both without editing Cargo.toml
-    const workspace = await readFile(path.join(work, "Cargo.toml"), "utf8");
-    expect(workspace).toContain('members = ["crates/*", "apps/*", "xtask"]');
-    expect(workspace).toContain('craft-anything-ai = { path = "crates/ai" }');
   });
 
-  it("adds the Amble-first Rust tests to the test copy only", async () => {
-    expect(await readdir(path.join(work, "crates", "ai", "tests"))).toEqual(["no_ai.rs"]);
-    expect(await readdir(path.join(addon, "tools/panel/overrides/ai"))).not.toContain("tests");
-  });
-
-  it("has applied the patches", async () => {
-    expect(await readFile(path.join(work, "crates/ui-egui/src/state.rs"), "utf8")).toContain(
-      "screen: Screen::Workbench,",
-    );
+  it("draws Amble's mark instead of the unlicensed app icon", async () => {
+    const icon = await readFile(path.join(work, "assets/app-icon/craft-anything.svg"), "utf8");
+    expect(icon).toBe(await readFile(path.join(addon, "tools/panel/overrides/app-icon.svg"), "utf8"));
   });
 
   it("repeats the steps build.mjs performs, in the same order", async () => {
     const build = await readFile(path.join(addon, "tools/panel/build.mjs"), "utf8");
     const steps = [
       "cpSync(upstream, work, { recursive: true })",
-      'rmSync(path.join(work, "crates", "ai")',
-      'cpSync(path.join(here, "overrides", "ai"), path.join(work, "crates", "ai")',
       'cpSync(path.join(here, "overrides", "panel"), path.join(work, "apps", "craft-anything-panel")',
       "applyPatches(work)",
-      '"build", "-p", "craft-anything-panel", "--release"',
+      '"build", "-p", "craft-anything-panel", "-p", "craft-anything-cli", "--release"',
     ];
     let at = -1;
     for (const step of steps) {
@@ -59,9 +46,9 @@ describe("the Amble panel build layout", () => {
     }
   });
 
-  it("builds only the panel crate, in release mode, with the pinned upstream untouched", async () => {
+  it("builds the panel and its CLI in release mode", async () => {
     const build = await readFile(path.join(addon, "tools/panel/build.mjs"), "utf8");
-    expect(build).toContain('const args = ["build", "-p", "craft-anything-panel", "--release"]');
+    expect(build).toContain('"-p", "craft-anything-cli"');
     expect(build).toContain('args[0] = "check"');
   });
 });

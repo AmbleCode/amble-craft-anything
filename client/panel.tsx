@@ -8,15 +8,23 @@ import {
   type ReactElement,
 } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useRpc, useSubscription, type PluginWorkspacePanelProps } from "@amble/plugin/client";
+import {
+  usePaseo,
+  useRpc,
+  useSubscription,
+  type PluginWorkspacePanelProps,
+} from "@amble/plugin/client";
 import type { PluginTheme } from "@amble/plugin";
 import {
   ScrollView,
   SettingsAction,
   SettingsCard,
   SettingsSection,
+  SettingsSelect,
 } from "@amble/plugin/client/ui";
 import {
+  craftAgentGet,
+  craftAgentSet,
   craftInstall,
   craftPanelCommand,
   craftPanelEvents,
@@ -25,6 +33,7 @@ import {
   type CraftStatus,
   type PanelInputEvent,
 } from "../shared/actions";
+import { agentChoices } from "../shared/agents";
 
 const styles = StyleSheet.create({
   fill: { flex: 1, minHeight: 0, minWidth: 0 },
@@ -187,6 +196,53 @@ function Install({
           onPress={doRemove}
         />
       ) : null}
+    </SettingsCard>
+  );
+}
+
+/** Which Amble agent upstream's Start button builds with; the first ready one until changed. */
+function Agent() {
+  const paseo = usePaseo();
+  const read = useRpc(craftAgentGet);
+  const write = useRpc(craftAgentSet);
+  const [options, setOptions] = useState<{ label: string; value: string }[] | null>(null);
+  const [provider, setProvider] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const choose = useCallback(
+    (value: string) => {
+      setProvider(value);
+      write({ provider: value }).catch((e) => setError(errorText(e)));
+    },
+    [write],
+  );
+
+  useEffect(() => {
+    let live = true;
+    Promise.all([paseo.providers.snapshot(), read({})])
+      .then(([{ entries }, saved]) => {
+        if (!live) return undefined;
+        const usable = agentChoices(entries);
+        setOptions(usable);
+        if (saved.provider) setProvider(saved.provider);
+        else if (usable[0]) choose(usable[0].value);
+        return undefined;
+      })
+      .catch((e) => live && setError(errorText(e)));
+    return () => {
+      live = false;
+    };
+  }, [paseo, read, choose]);
+
+  return (
+    <SettingsCard>
+      <SettingsSelect
+        label="Agent"
+        hint={options?.length === 0 ? "No ready agent supports MCP tools." : undefined}
+        value={provider}
+        options={options ?? []}
+        onValueChange={choose}
+      />
+      {error ? <Text style={styles.noticeBody}>{error}</Text> : null}
     </SettingsCard>
   );
 }
@@ -453,6 +509,9 @@ export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelP
             agent drives the same project through its Craft Anything tools. Use it only on software
             you own or may examine.
           </Text>
+          <SettingsSection title="Agent">
+            <Agent />
+          </SettingsSection>
           <SettingsSection title="Panel">
             <Install status={status} onChange={setStatus} theme={theme} />
           </SettingsSection>
@@ -477,6 +536,9 @@ export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelP
       {showSetup ? (
         <ScrollView style={{ maxHeight: 260 }}>
           <View style={styles.stack}>
+            <SettingsSection title="Agent">
+              <Agent />
+            </SettingsSection>
             <SettingsSection title="Craft Anything panel">
               <Install status={status} onChange={setStatus} theme={theme} />
             </SettingsSection>

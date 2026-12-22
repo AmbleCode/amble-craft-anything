@@ -40,6 +40,16 @@ console.log(`preparing the Amble panel layout in ${work}`);
 await prepareAmbleTree(work);
 if (flag("--prepare-only")) process.exit(0);
 
+// The agent crate's build tests check for the command-line tool beside them before starting a builder.
+if (plan.some((entry) => entry.crate === "craft-anything-ai")) {
+  const built = spawnSync("cargo", ["build", "-p", "craft-anything-cli", "-j", jobs], {
+    cwd: work,
+    stdio: "inherit",
+    env: { ...process.env, CARGO_TARGET_DIR: targetDir, CARGO_TERM_COLOR: "never" },
+  });
+  if (built.status !== 0) process.exit(built.status ?? 1);
+}
+
 const results = [];
 for (const entry of plan) {
   console.log(`\n=== cargo test -p ${entry.crate} ===`);

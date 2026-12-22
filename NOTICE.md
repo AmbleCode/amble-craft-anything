@@ -16,16 +16,11 @@ Apache License, Version 2.0, at your option. The full upstream licence texts are
 Amble modifies Craft Anything at build time (`tools/panel/patches.mjs` and
 `tools/panel/overrides/`), not in the `upstream/` baseline:
 
-- Upstream's own AI layer (`crates/ai`: providers, API-key/keychain storage, coding-agent
-  detection, agent loop, conversations, model tuning and the rebuild workflow) is removed and
-  replaced with a type-only compatibility crate that performs no network requests, stores no keys
-  and starts no agents. Workspace agents in Amble are the only agent layer and operate the same
-  project through Amble extension tools.
-- The interface opens on the inspection workbench; first-run AI setup, the AI and Builds settings
-  tabs, chat/agent console tabs and the old desktop/builder entry points are hidden or removed.
+- Upstream's AI settings tab and first-run AI setup are hidden. The one AI configured is an
+  "Amble agent", which upstream drives over the Agent Client Protocol.
+- The ArtCraft app icon is replaced with a hammer (lucide-static, ISC) on Amble's mark colour.
 - A small bridge binary (`craft-anything-panel`) runs the real upstream egui interface offscreen
   and exchanges input and PNG frames with the add-on's workspace panel.
-- The title bar uses Amble wording and the Amble mark instead of the upstream app icon.
 
 The ArtCraft name, wordmark and logos (upstream `docs/brand/` and `assets/app-icon/`) are
 trademarks of the ArtCraft Team and are not covered by the MIT or Apache-2.0 licences. The add-on
@@ -38,8 +33,7 @@ Craft Anything bundles third-party material under its own licences, listed per f
 (Figtree, DM Sans, JetBrains Mono, Geist Mono, Archivo, Inter and egui's default fonts), Lucide
 icons under the ISC License, and the Rust crates recorded in `upstream/Cargo.lock`. Rust crates are
 pulled under their own licences when the panel is built; their exact versions and licence metadata
-come from that lock file and each crate. None of the upstream AI crates are built into the Amble
-panel.
+come from that lock file and each crate.
 
 ## Licensing
 

@@ -1,10 +1,8 @@
 # Amble Craft Anything
 
-An optional add-on that embeds the actual [Craft Anything](https://github.com/storytold/craft-anything)
-application (MIT OR Apache-2.0, pinned at `aa1e775e20ccd618ba176ff62dddbe74534615c4`) and removes
-upstream's own agent/builder/chat/model-key layer. Your Amble workspace agent is the only agent and
-operates the same workspace project through Craft Anything tools while the full inspection
-workbench runs in the workspace panel.
+An optional add-on that runs the actual [Craft Anything](https://github.com/storytold/craft-anything)
+application (MIT OR Apache-2.0, pinned at `aa1e775e20ccd618ba176ff62dddbe74534615c4`) in a
+workspace panel, with Amble's agents as its AI.
 
 ## What it does
 
@@ -17,13 +15,18 @@ workbench runs in the workspace panel.
   panels / Command Center). The add-on downloads the pinned Amble-built panel archive for this
   computer, verifies its SHA-256 and unpacks it into the plugin data folder. Nothing downloads
   until you ask. A `craft-anything-panel` already on `PATH` is used as a fallback.
+- **Upstream's flow, Amble's agent**: Home, Make, the project page (Study, Build, Check, Ready),
+  questions, game files and the workbench are upstream's. **Start** builds with the Amble agent
+  chosen under **Agent** in the panel's setup, under that agent's own permissions. Only ready
+  agents that take MCP tools are offered. Builds go to `craft-anything/` in the workspace.
+- **You answer every permission request**: what the agent asks for stays pending in its chat in
+  Amble, and the panel says it is waiting. Craft Anything's own approval rules answer nothing.
 - **Agent tools**: workspace agents discover `get_craft_anything_project`,
   `open_craft_anything_target` and `run_craft_anything_tool`. They act on the same
   `craft-anything.cany` project folder inside the workspace that the panel displays. Clean room is
   the default; Deep mode is explicit.
-- **No upstream AI**: there is no provider picker, API-key field, model setting, chat composer,
-  coding-agent detection or upstream builder. Upstream's `crates/ai` is replaced at build time by
-  a type-only compatibility shim with no network, credentials, agent loop or rebuild code.
+- **No separate keys**: upstream's AI settings tab and first-run AI setup are left out; providers
+  and sign-ins are Amble's.
 
 ## Source, updates and checks
 

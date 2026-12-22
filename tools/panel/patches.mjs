@@ -17,79 +17,61 @@ export function applyPatches(root) {
   };
   const ui = (name) => path.join("crates", "ui-egui", "src", name);
 
-  // The Amble panel is the inspection workbench (Amble's workspace agent is the only builder).
-  // Force experienced mode, no first-run AI setup, open workbench, and keep agent/chat/model tabs out.
+  // Amble's agents are the AI, so upstream's first-run AI setup is skipped. Every screen stays
+  // upstream's: Home, Make, the project page, questions, game files and the workbench.
   replace(
     ui("lib.rs"),
-    `        let (settings, cargo_env) = {
-            let session = engine.session();
-            (session.settings.clone(), session.cargo())
+    `        i18n::set_language(&settings.language);`,
+    `        // Amble: the agent is chosen in the panel's setup, not by upstream's first run.
+        let settings = {
+            let mut settings = settings;
+            settings.first_run_done = true;
+            settings
         };
         i18n::set_language(&settings.language);`,
-    `        let (mut settings, cargo_env) = {
-            let session = engine.session();
-            (session.settings.clone(), session.cargo())
-        };
-        // Amble: no first-run AI setup and the inspection workbench is the panel's interface.
-        settings.first_run_done = true;
-        settings.mode = craft_anything_engine::Mode::Experienced;
-        i18n::set_language(&settings.language);`,
-  );
-  replace(
-    ui("lib.rs"),
-    `        if self.beginner() || self.state.screen != Screen::Workbench {`,
-    `        if false {`,
-  );
-  replace(
-    ui("state.rs"),
-    `            screen: Screen::Home,`,
-    `            screen: Screen::Workbench,`,
-  );
-  replace(
-    ui("state.rs"),
-    `            bottom: BottomTab::Agent,`,
-    `            bottom: BottomTab::Jobs,`,
   );
 
-  // Settings: hide AI and Builds (provider/model/key and builder settings are not part of this build).
+  // The only AI is the Amble agent: upstream's search for keys, local servers and coding CLIs on
+  // this computer offers none. A CLI it found would build outside Amble and its permissions.
+  replace(
+    ui("lib.rs"),
+    `        let hub = self.hub.clone();
+        self.jobs.spawn("Look for AI on this computer", true, move |_| Ok(Done::Detected(hub.detect_report(), hub.detect_hints())));`,
+    `        self.jobs.spawn("Look for AI on this computer", true, move |_| Ok(Done::Detected(Default::default(), Vec::new())));`,
+  );
+
+  // Provider accounts and API keys belong to Amble's own settings.
   replace(
     ui("settings_ui.rs"),
-    `        (SettingsTab::Ai, "bot", "AI"),\n        (SettingsTab::Builds, "hammer", "Builds"),\n`,
+    `        (SettingsTab::Ai, "bot", "AI"),\n`,
     "",
   );
 
-  // Workbench console: jobs and log only; agent chat and raw model streams are not shown.
+  // The panel is a tab in Amble, not a window: no window buttons that would do nothing, and no
+  // room left for macOS's own.
   replace(
-    ui("workbench.rs"),
-    `        // The Raw tab shows only when Settings turns it on (#547).
-        if !app.state.show_raw && app.state.bottom == BottomTab::Raw {
-            app.state.bottom = BottomTab::Agent;
-        }
-        let mut tabs = vec![("bot", "Agent"), ("activity", jobs_title.as_str()), ("terminal", "Log")];
-        let mut kinds = vec![BottomTab::Agent, BottomTab::Jobs, BottomTab::Log];
-        if app.state.show_raw {
-            tabs.push(("braces", "Raw"));
-            kinds.push(BottomTab::Raw);
-        }`,
-    `        let tabs = vec![("activity", jobs_title.as_str()), ("terminal", "Log")];
-        let kinds = vec![BottomTab::Jobs, BottomTab::Log];`,
+    ui("titlebar.rs"),
+    `pub const NATIVE_FRAME: bool = cfg!(target_os = "macos");`,
+    `pub const NATIVE_FRAME: bool = false;`,
+  );
+  replace(
+    ui("titlebar.rs"),
+    `            if !NATIVE_FRAME {
+                if window_button(ui, "x", "Close", true).clicked() {`,
+    `            if false {
+                if window_button(ui, "x", "Close", true).clicked() {`,
   );
 
-  // Amble wording and the Amble mark instead of the ArtCraft trademark/app icon in the title bar.
+  // "Amble agent" is one more agent upstream drives over the Agent Client Protocol.
+  const ai = (name) => path.join("crates", "ai", "src", "cli_agents", name);
   replace(
-    ui("titlebar.rs"),
-    `        let home = ui.add(crate::app_icon(22.0 * s).sense(egui::Sense::click()));`,
-    `        let (home_rect, home) = ui.allocate_exact_size(Vec2::splat(22.0 * s), egui::Sense::click());
-        icons::paint(ui, home_rect, "hammer", 22.0 * s, t.accent);`,
+    ai("acp.rs"),
+    `pub const ACP_AGENTS: &[(&str, &[&str])] = &[\n`,
+    `pub const ACP_AGENTS: &[(&str, &[&str])] = &[\n    ("amble", &["acp"]),\n`,
   );
   replace(
-    ui("titlebar.rs"),
-    `ui.label(theme::label_text("Craft Anything", theme::LABEL * s).color(t.text).strong());`,
-    `ui.label(theme::label_text("Amble Craft Anything", theme::LABEL * s).color(t.text).strong());`,
-  );
-  replace(
-    ui("titlebar.rs"),
-    `crate::usage::explain(u, "Since Craft Anything opened.")`,
-    `crate::usage::explain(u, "Since Amble Craft Anything opened.")`,
+    ai("mod.rs"),
+    `pub const KNOWN: &[(&str, &str, &str)] = &[\n`,
+    `pub const KNOWN: &[(&str, &str, &str)] = &[\n    ("amble", "craft-anything-panel", "Amble agent"),\n`,
   );
 }

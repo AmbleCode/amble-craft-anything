@@ -31,15 +31,12 @@ Rust application instead of downloading and wrapping its release binary.
 ## Changes from upstream (applied at build time by `tools/panel/build.mjs`)
 
 The baseline is never edited in place. `tools/panel/build.mjs` copies it to a temporary worktree,
-replaces `crates/ai` with `tools/panel/overrides/ai/`, adds `apps/craft-anything-panel` from
-`tools/panel/overrides/panel/`, applies the reviewed string replacements in
-`tools/panel/patches.mjs` (each asserts its exact anchor), and builds `craft-anything-panel`.
+adds `apps/craft-anything-panel` from `tools/panel/overrides/panel/`, replaces the app icon with
+`tools/panel/overrides/app-icon.svg`, applies the string replacements in `tools/panel/patches.mjs`
+(each asserts its exact anchor), and builds `craft-anything-panel` and `craft-anything-cli`.
 
-| Change                         | What it does                                                                                                                                                                                                                                                                                          |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools/panel/overrides/ai/`    | Replaces upstream's `crates/ai` agent/builder/chat/model-key layer with a type-only `craft-anything-ai` compatibility crate: no network, API keys, keychain, provider detection, agent loop, conversations or rebuild runner. Starting an agent or storing a key returns "AI layer removed in Amble". |
-| `tools/panel/overrides/panel/` | Adds the `craft-anything-panel` bridge binary: runs the real upstream `CraftApp` in an offscreen `egui_kittest` harness, accepts JSON input/resize/open commands and emits PNG frames, and exposes `--call-tool <id>` for the workspace agent tools.                                                  |
-| `tools/panel/patches.mjs`      | Forces experienced mode with no first-run AI setup, opens the inspection workbench, hides the AI and Builds settings tabs and the agent/raw console tabs, keeps Jobs/Log, uses "Amble Craft Anything" wording and the Amble mark instead of the upstream app icon.                                    |
-
-The exact override files and replacement strings are the source of truth for changes; update this
-table when adding, removing or reordering them.
+| Change | What it does |
+| --- | --- |
+| `tools/panel/overrides/panel/` | The bridge binary: upstream's `CraftApp` in an offscreen harness, JSON input and PNG frames, `--call-tool <id>` for workspace agents, and `acp`, which relays upstream's agent protocol to the add-on. It configures one AI, "Amble agent". |
+| `tools/panel/overrides/app-icon.svg` | Replaces the ArtCraft app icon, which is not open source. |
+| `tools/panel/patches.mjs` | Skips first-run AI setup, hides the AI settings tab and registers the `amble` agent. |

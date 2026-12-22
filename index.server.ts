@@ -1,16 +1,21 @@
 import path from "node:path";
 import type { PluginHandlerContext, PluginServerContext } from "@amble/plugin/server";
 import {
+  craftAgentGet,
+  craftAgentSet,
   craftInspect,
   craftInstall,
   craftPanelCommand,
   craftPanelEvents,
   craftRemove,
   craftStatus,
+  CRAFT_LABEL,
   getCraftAnythingProject,
   openCraftAnythingTarget,
   runCraftAnythingTool,
 } from "./shared/actions";
+import type { BridgeHost } from "./server/agent-bridge";
+import { readAgent, writeAgent } from "./server/agent-choice";
 import { readStatus, resolveCli } from "./server/cli";
 import { inspectProject } from "./server/inspect";
 import { installCraftAnything, removeCraftAnything } from "./server/install";
@@ -25,6 +30,15 @@ async function workspaceDirectory(
   const directory = workspace.directory ?? (await workspace.refresh())?.workspaceDirectory ?? null;
   if (!directory) throw new Error("This workspace has no folder on this computer.");
   return directory;
+}
+
+/** The host's own agent API, so builds run under its providers and permission rules. */
+function bridgeHost(amble: PluginHandlerContext["amble"]): BridgeHost {
+  return {
+    create: (options) =>
+      amble.agents.create({ ...options, labels: { [CRAFT_LABEL]: "true" } } as never),
+    ref: (id) => amble.agents.ref(id),
+  } as BridgeHost;
 }
 
 /** The panel binary prints {"error": "text"} or {"error": ToolError} with a `message` field. */
@@ -76,6 +90,11 @@ export default function contribute(server: PluginServerContext) {
   }
 
   server.handle(craftStatus, () => readStatus(root));
+  server.handle(craftAgentGet, async () => ({ provider: await readAgent(root) }));
+  server.handle(craftAgentSet, async ({ provider }) => {
+    await writeAgent(root, provider);
+    return { provider };
+  });
   server.handle(craftInstall, async () => {
     await installCraftAnything({ root });
     panels.dispose();
@@ -97,12 +116,18 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(craftPanelEvents, async ({ workspaceId }, { amble, push, signal }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    await panels.stream(workspaceId, directory, (frame) => void push(frame), signal);
+    await panels.stream(
+      workspaceId,
+      directory,
+      (frame) => void push(frame),
+      signal,
+      bridgeHost(amble),
+    );
   });
 
   server.handle(craftPanelCommand, async ({ workspaceId, event }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    await panels.command(workspaceId, directory, event);
+    await panels.command(workspaceId, directory, event, bridgeHost(amble));
     return { ok: true as const };
   });
 

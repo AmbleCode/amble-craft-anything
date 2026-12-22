@@ -29,6 +29,20 @@ export const craftRemove = defineRpc({
   output: statusSchema,
 });
 
+const agentSchema = z.object({ provider: z.string().nullable() }).strict();
+
+/** Which Amble agent builds. */
+export const craftAgentGet = defineRpc({
+  name: "craft.agent.get",
+  input: z.object({}).strict(),
+  output: agentSchema,
+});
+export const craftAgentSet = defineRpc({
+  name: "craft.agent.set",
+  input: z.object({ provider: z.string().regex(/^[^/]+\/.+$/).max(256) }).strict(),
+  output: agentSchema,
+});
+
 /** Read-only views of a project's saved record. Each maps to one fixed CLI command on the host. */
 export const INSPECT_VIEWS = [
   "overview",
@@ -107,7 +121,10 @@ export const craftPanelCommand = defineRpc({
   output: z.object({ ok: z.literal(true) }).strict(),
 });
 
+// The host fills both in for agent operations and refuses to load an add-on whose operations
+// do not require them.
 const craftScope = {
+  projectId: z.string().min(1),
   workspaceId: z.string().min(1),
 };
 
