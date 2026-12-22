@@ -309,6 +309,8 @@ export function startAgentBridge(options: BridgeOptions): Promise<AgentBridge> {
       trusted = given.length === expected.length && timingSafeEqual(given, expected);
       if (!trusted) socket.destroy();
     });
+    // readline re-emits the socket's error; unheard, a dropped caller would end the plugin server.
+    lines.on("error", () => socket.destroy());
     socket.on("error", () => socket.destroy());
     socket.on("close", () => {
       sockets.delete(socket);

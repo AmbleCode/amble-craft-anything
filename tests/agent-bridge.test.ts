@@ -145,6 +145,17 @@ describe("agent bridge", () => {
     await expect.poll(() => fake.log).toContain("stop");
   });
 
+  it("survives a caller whose connection is reset", async () => {
+    const fake = fakeHost();
+    const client = await connect(fake.host, "codex/gpt");
+    client.write(session);
+    await client.read();
+    client.write(promptMessage);
+    await expect.poll(() => fake.log).toContainEqual({ send: "Build it" });
+    client.socket.resetAndDestroy();
+    await expect.poll(() => fake.log).toContain("stop");
+  });
+
   it("starts nothing without a chosen agent", async () => {
     const fake = fakeHost();
     const client = await connect(fake.host, null);
