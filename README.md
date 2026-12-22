@@ -36,9 +36,15 @@ workspace panel, with Amble's agents as its AI.
   fetches a newly pinned commit and updates the digest for review.
 - `tools/panel/build.mjs` copies the baseline to a temporary worktree, applies the reviewed
   overrides and `tools/panel/patches.mjs` replacements, and builds `craft-anything-panel`.
-- `.github/workflows/craft-anything-panel.yml` compiles/checks the stripped panel in GitHub
-  Actions. The add-on release target is `0.2.7` (`craft-anything-v0.2.7`); it does not touch
-  `0.2.6` releases.
+## Releasing
+
+The add-on installs one panel program, released from this repository. In order:
+
+1. Dispatch **Panel binaries** on `main`.
+2. Copy the SHA-256 values from its artifacts into `shared/release.ts` and merge that.
+3. Dispatch **Panel release** with that run's ID. It publishes those same bytes as
+   `panel-v<version>`, never marked latest.
+4. Dispatch **Release** for the add-on. It refuses until every pinned archive is published.
 
 ## Safety defaults
 
@@ -53,11 +59,11 @@ workspace panel, with Amble's agents as its AI.
 
 `tests/craft.test.ts` covers the release pins, checksum refusal, download host allow-list and install
 layout; `tests/inspect.test.ts` covers the read-only project inspector without creating missing
-projects. The stripped native bridge compiles in GitHub Actions (`Craft Anything panel build`), and
-the release asset workflow builds the five platform archives and their SHA-256 sums.
+projects. The panel compiles in GitHub Actions (`Panel binaries`), and
+it builds the five platform archives and their SHA-256 sums.
 
 Not yet exercised: starting the panel binary inside an installed Amble host, rendering its egui
 frames in the panel canvas, and an end-to-end workspace agent call through
 `get_craft_anything_project`, `open_craft_anything_target` and `run_craft_anything_tool`. The
 release acceptance records under `release/extension-acceptance/craft-anything/` are therefore not
-updated for 0.2.7 until those installed-host checks run. See `UPSTREAM.md` too.
+updated until those installed-host checks run. See `UPSTREAM.md` too.

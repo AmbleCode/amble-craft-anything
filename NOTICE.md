@@ -39,3 +39,8 @@ come from that lock file and each crate.
 
 Amble's original add-on code (the panel bridge, host integration, agent tools and patches) is
 Apache-2.0; see `LICENSE`.
+
+The released panel program also embeds the fonts of
+[storytold/craft-fonts](https://github.com/storytold/craft-fonts), as upstream's releases do. Each
+font's SIL Open Font License and the attribution list are in `font-licenses/` inside the panel
+archive.

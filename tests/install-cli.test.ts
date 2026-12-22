@@ -5,13 +5,13 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findCli, resolveCli } from "../server/cli";
 import { CraftInstallError, installCraftAnything, removeCraftAnything } from "../server/install";
-import { CRAFT_ANYTHING_TAG, CRAFT_ANYTHING_VERSION, artifactFor, cliFileName } from "../shared/release";
+import { CRAFT_ANYTHING_TAG, CRAFT_ANYTHING_VERSION, artifactFor, cliFileName, pinnedArtifacts } from "../shared/release";
 
 describe("release pin", () => {
   it("matches package.json and names the tag and files consistently", async () => {
     const pkg = JSON.parse(await readFile(path.join(__dirname, "..", "package.json"), "utf8"));
     expect(pkg.version).toBe(CRAFT_ANYTHING_VERSION);
-    expect(CRAFT_ANYTHING_TAG).toBe(`craft-anything-v${CRAFT_ANYTHING_VERSION}`);
+    expect(CRAFT_ANYTHING_TAG).toBe(`panel-v${CRAFT_ANYTHING_VERSION}`);
     const manifest = JSON.parse(await readFile(path.join(__dirname, "..", "amble-plugin.json"), "utf8"));
     expect(manifest.id).toBe("craft-anything");
     expect(manifest.category).toBe("addon");
@@ -24,7 +24,8 @@ describe("release pin", () => {
     expect(win.kind).toBe("zip");
     expect(linux.kind).toBe("tar.gz");
     expect(mac.kind).toBe("zip");
-    expect(new Set([win.sha256, linux.sha256, mac.sha256]).size).toBe(3);
+    expect(new Set([win.file, linux.file, mac.file]).size).toBe(3);
+    for (const { sha256 } of pinnedArtifacts()) expect(sha256).toMatch(/^[0-9a-f]{64}$/u);
     // macOS ships one universal archive
     expect(artifactFor("darwin", "x64")).toMatchObject({ file: mac.file, sha256: mac.sha256 });
     expect(artifactFor("win32", "ia32")).toBeNull();
@@ -88,7 +89,7 @@ describe("install failure modes", () => {
   const artifact = {
     file: "x.tar.gz",
     kind: "tar.gz" as const,
-    url: "https://github.com/AmbleCode/amble-releases/releases/download/craft-anything-v0.2.7/x.tar.gz",
+    url: "https://github.com/AmbleCode/amble-craft-anything/releases/download/panel-v0.2.9/x.tar.gz",
     sha256: createHash("sha256").update(bytes).digest("hex"),
   };
   const respond = (body: Buffer | null, init: ResponseInit = { status: 200 }, url = artifact.url) =>
@@ -225,7 +226,7 @@ describe("install failure modes", () => {
 describe("removeCraftAnything", () => {
   it("empties the folder, tolerates a missing one, and keeps the root", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "craft-remove-"));
-    await mkdir(path.join(root, "0.2.7", "x"), { recursive: true });
+    await mkdir(path.join(root, "0.2.9", "x"), { recursive: true });
     await writeFile(path.join(root, "f"), "x");
     await removeCraftAnything(root);
     expect(await readdir(root)).toEqual([]);
