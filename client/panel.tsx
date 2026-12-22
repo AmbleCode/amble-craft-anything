@@ -7,7 +7,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   usePaseo,
   useRpc,
@@ -31,6 +31,7 @@ import {
   craftRemove,
   craftStatus,
   type CraftStatus,
+  type PanelEvent,
   type PanelInputEvent,
 } from "../shared/actions";
 import { agentChoices } from "../shared/agents";
@@ -114,6 +115,7 @@ interface DomGlobals {
   };
   ResizeObserver?: new (callback: () => void) => ResizeObserverLike;
   window?: { devicePixelRatio?: number };
+  navigator?: { clipboard?: { writeText(text: string): Promise<void> } };
 }
 
 const domGlobals = globalThis as unknown as DomGlobals;
@@ -354,7 +356,18 @@ function Surface({
         send({ kind: down ? "keyDown" : "keyUp", key: event.key, ...modifiers });
       }
     };
-    const onKeyDown = (event: KeyLike) => onKey(event, true);
+    const onKeyDown = (event: KeyLike) => {
+      const shortcut = (event.ctrlKey || event.metaKey) && !event.altKey;
+      const key = event.key.toLowerCase();
+      // The browser raises "paste" for Ctrl/Cmd+V; sending the key as well would do nothing.
+      if (shortcut && key === "v") return;
+      if (shortcut && (key === "c" || key === "x")) send({ kind: key === "c" ? "copy" : "cut" });
+      else onKey(event, true);
+    };
+    const onPaste = (event: { clipboardData?: { getData(type: string): string } }) => {
+      const text = event.clipboardData?.getData("text/plain");
+      if (text) send({ kind: "paste", text });
+    };
     const onKeyUp = (event: KeyLike) => onKey(event, false);
     const onFocus = () => setFocused(true);
     const onBlur = () => setFocused(false);
@@ -370,6 +383,7 @@ function Surface({
     add("wheel", onWheel as (event: never) => void, { passive: false });
     add("keydown", onKeyDown as (event: never) => void);
     add("keyup", onKeyUp as (event: never) => void);
+    add("paste", onPaste as (event: never) => void);
     add("focus", onFocus as (event: never) => void);
     add("blur", onBlur as (event: never) => void);
     add("contextmenu", onContextMenu as (event: never) => void);
@@ -381,6 +395,7 @@ function Surface({
       remove("wheel", onWheel as (event: never) => void);
       remove("keydown", onKeyDown as (event: never) => void);
       remove("keyup", onKeyUp as (event: never) => void);
+      remove("paste", onPaste as (event: never) => void);
       remove("focus", onFocus as (event: never) => void);
       remove("blur", onBlur as (event: never) => void);
       remove("contextmenu", onContextMenu as (event: never) => void);
@@ -425,7 +440,17 @@ function Surface({
   const subscription = useSubscription(
     craftPanelEvents,
     useMemo(() => ({ workspaceId }), [workspaceId]),
-    drawFrame,
+    useCallback(
+      (event: PanelEvent) => {
+        if (event.type === "frame") drawFrame(event);
+        else if (event.type === "openUrl") void Linking.openURL(event.url);
+        else
+          void domGlobals.navigator?.clipboard
+            ?.writeText(event.text)
+            .catch((error) => setMessage(errorText(error)));
+      },
+      [drawFrame],
+    ),
   );
 
   useEffect(() => {

@@ -74,11 +74,27 @@ export const panelFrame = z
   })
   .strict();
 
+/** What the workbench asks of the screen the person is at. */
+export const panelRequest = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("copy"), text: z.string().max(4_000_000) }).strict(),
+  z
+    .object({
+      type: z.literal("openUrl"),
+      url: z
+        .string()
+        .max(4096)
+        .regex(/^https?:\/\//i),
+    })
+    .strict(),
+]);
+export const panelEvent = z.union([panelFrame, panelRequest]);
+export type PanelEvent = z.infer<typeof panelEvent>;
+
 /** Streams the panel binary's frames while the workspace panel is mounted. */
 export const craftPanelEvents = defineSubscription({
   name: "craft.panel.events",
   input: z.object({ workspaceId: z.string().min(1) }).strict(),
-  event: panelFrame,
+  event: panelEvent,
 });
 
 export const panelInputEvent = z
@@ -94,6 +110,9 @@ export const panelInputEvent = z
       "text",
       "resize",
       "open",
+      "paste",
+      "copy",
+      "cut",
     ]),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
@@ -101,7 +120,7 @@ export const panelInputEvent = z
     dx: z.number().finite().optional(),
     dy: z.number().finite().optional(),
     key: z.string().max(64).optional(),
-    text: z.string().max(4096).optional(),
+    text: z.string().max(1_000_000).optional(),
     ctrl: z.boolean().optional(),
     alt: z.boolean().optional(),
     shift: z.boolean().optional(),

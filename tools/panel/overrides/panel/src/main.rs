@@ -222,6 +222,7 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
         // Apply queued input/resize before the next frame is rendered.
         if changed {
             harness.step();
+            forward_commands(&harness, &mut out)?;
             dirty = true;
             last_poll = Instant::now();
         }
@@ -229,6 +230,7 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
         if last_poll.elapsed() >= Duration::from_millis(40) {
             last_poll = Instant::now();
             harness.step();
+            forward_commands(&harness, &mut out)?;
             // Repaint immediately only while the egui app asks for near-term frames or after an
             // input/resize. This keeps an idle workbench from streaming frames continuously.
             let delay = harness
@@ -268,6 +270,19 @@ fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, he
     }
 }
 
+/// Copying text and opening a link happen on the screen the person is at, so the panel does them.
+fn forward_commands(harness: &Harness<'static, CraftApp>, out: &mut std::io::Stdout) -> Result<(), String> {
+    for command in &harness.output().platform_output.commands {
+        let line = match command {
+            egui::OutputCommand::CopyText(text) => json!({"type": "copy", "text": text}),
+            egui::OutputCommand::OpenUrl(open) => json!({"type": "openUrl", "url": open.url}),
+            _ => continue,
+        };
+        writeln!(out, "{line}").and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn apply_input(harness: &mut Harness<'static, CraftApp>, event: &Value, scale: f32) {
     let kind = event.get("kind").and_then(Value::as_str).unwrap_or_default();
     let x = event.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32 / scale;
@@ -302,7 +317,8 @@ fn apply_input(harness: &mut Harness<'static, CraftApp>, event: &Value, scale: f
             harness.input_mut().events.push(egui::Event::PointerMoved(pos));
             harness.input_mut().events.push(egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(dx, dy),
+                // The browser counts scrolling down as positive, egui as negative.
+                delta: egui::vec2(-dx, -dy),
                 phase: egui::TouchPhase::Move,
                 source: egui::MouseWheelSource::Unknown,
                 modifiers,
@@ -333,6 +349,20 @@ fn apply_input(harness: &mut Harness<'static, CraftApp>, event: &Value, scale: f
             if let Some(text) = event.get("text").and_then(Value::as_str) {
                 harness.input_mut().events.push(egui::Event::Text(text.to_string()));
             }
+            true
+        }
+        "paste" => {
+            if let Some(text) = event.get("text").and_then(Value::as_str) {
+                harness.input_mut().events.push(egui::Event::Paste(text.to_string()));
+            }
+            true
+        }
+        "copy" => {
+            harness.input_mut().events.push(egui::Event::Copy);
+            true
+        }
+        "cut" => {
+            harness.input_mut().events.push(egui::Event::Cut);
             true
         }
         "pointerLeave" => {

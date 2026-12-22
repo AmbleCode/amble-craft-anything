@@ -1,17 +1,16 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import readline from "node:readline";
-import type { z } from "zod";
-import { panelFrame, type PanelInputEvent } from "../shared/actions";
+import { panelEvent, type PanelEvent, type PanelInputEvent } from "../shared/actions";
 import { startAgentBridge, type AgentBridge, type BridgeHost } from "./agent-bridge";
 import { readAgent } from "./agent-choice";
 import { resolveCli } from "./cli";
 
-type Frame = z.infer<typeof panelFrame>;
+type Frame = Extract<PanelEvent, { type: "frame" }>;
 
 interface Session {
   process: ChildProcessWithoutNullStreams;
-  listeners: Set<(frame: Frame) => void>;
+  listeners: Set<(event: PanelEvent) => void>;
   closed: boolean;
   lastFrame: Frame | null;
   closeWaiters: Set<() => void>;
@@ -77,9 +76,10 @@ export class PanelManager {
       } catch {
         return;
       }
-      const parsed = panelFrame.safeParse(value);
+      const parsed = panelEvent.safeParse(value);
       if (!parsed.success) return;
-      session.lastFrame = parsed.data;
+      // Only frames are replayed to a new viewer; a copy or a link happens once.
+      if (parsed.data.type === "frame") session.lastFrame = parsed.data;
       for (const listener of session.listeners) listener(parsed.data);
     });
     let stderr = "";
@@ -146,7 +146,7 @@ export class PanelManager {
   async stream(
     workspaceId: string,
     directory: string,
-    send: (frame: Frame) => void,
+    send: (event: PanelEvent) => void,
     signal: AbortSignal,
     host?: BridgeHost,
   ): Promise<void> {
