@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@getpaseo/plugin": ["tests/support/amble-plugin-types.d.ts"] }
+  },
+  "include": ["index.server.ts", "server/**/*.ts", "shared/**/*.ts", "tests/**/*.ts"]
+}

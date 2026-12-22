@@ -25,5 +25,17 @@
     "react": ">=19 <20",
     "react-native": ">=0.81 <0.84",
     "zod": "^4.0.0"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:rust": "node scripts/test-rust.mjs",
+    "typecheck": "tsc -p tsconfig.tests.json --noEmit"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.22.2",
+    "@types/node": "^22.16.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.6",
+    "zod": "4.6.7"
   }
 }
