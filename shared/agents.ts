@@ -28,3 +28,31 @@ export function agentChoices(entries: readonly ProviderEntry[]) {
     ];
   });
 }
+
+interface ProviderReader {
+  snapshot(options: { cwd: string }): Promise<{ entries: readonly ProviderEntry[] }>;
+  waitForReady(options: {
+    cwd: string;
+    timeoutMs: number;
+  }): Promise<{ entries: readonly ProviderEntry[] }>;
+}
+
+/**
+ * Whether an agent of this provider can be given the tools. Anything the host cannot confirm
+ * counts as no: a missing tool is recoverable, an agent that fails to open is not.
+ */
+export async function takesTools(providers: ProviderReader, provider: string, cwd: string) {
+  const find = (result: { entries: readonly ProviderEntry[] }) =>
+    result.entries.find((entry) => entry.provider === provider);
+  try {
+    let entry = find(await providers.snapshot({ cwd }));
+    // Right after a restart the host may still be reading what this agent supports. The wait
+    // stays well inside the host's time limit for this hook.
+    if (entry?.status === "loading" && entry.supportsMcpServers === undefined)
+      entry = find(await providers.waitForReady({ cwd, timeoutMs: 10_000 }));
+    // Older hosts report no capability on a ready agent; those were always offered the tools.
+    return entry?.supportsMcpServers ?? entry?.status === "ready";
+  } catch {
+    return false;
+  }
+}

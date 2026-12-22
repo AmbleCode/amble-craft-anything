@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { takesTools } from "./shared/agents";
 import {
   CRAFT_LABEL,
   craftInspect,
@@ -47,11 +48,15 @@ export default function contribute(server: PluginServerContext) {
 
   // Every agent open re-derives the server, so a provider the person already connected in Amble
   // runs the tools under its own permissions. Nothing is attached unless the CLI is installed and
-  // the agent was started here (label) or the owner offered the tools to every agent.
-  const removeHook = server.addHook("agent.open.before", async ({ request }) => {
+  // the agent was started here (label) or the owner offered the tools to every agent that takes them.
+  const removeHook = server.addHook("agent.open.before", async ({ request }, { paseo }) => {
     if (request.purpose === "history") return;
     const values = await current();
-    if (request.labels[CRAFT_LABEL] !== "true" && !values.allAgents) return;
+    if (request.labels[CRAFT_LABEL] !== "true") {
+      if (!values.allAgents) return;
+      // Attaching to an agent that cannot take MCP servers would stop it from opening.
+      if (!(await takesTools(paseo.providers, request.provider, request.cwd))) return;
+    }
     const cli = await resolveCli(root);
     if (!cli) return;
     // Evidence stays with the workspace so a resumed agent finds its earlier findings.
