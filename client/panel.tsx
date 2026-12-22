@@ -7,7 +7,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   usePaseo,
   useRpc,
@@ -31,6 +31,7 @@ import {
   craftRemove,
   craftStatus,
   type CraftStatus,
+  type PanelEvent,
   type PanelInputEvent,
 } from "../shared/actions";
 import { agentChoices } from "../shared/agents";
@@ -78,6 +79,7 @@ interface KeyLike {
   altKey: boolean;
   shiftKey: boolean;
   metaKey: boolean;
+  isComposing?: boolean;
   preventDefault(): void;
 }
 interface WheelLike extends PointerLike {
@@ -92,10 +94,45 @@ interface CanvasLike {
   height: number;
   getBoundingClientRect(): RectLike;
   getContext(id: "2d"): Canvas2D | null;
+  style: { cursor: string };
+  parentNode: { appendChild(node: unknown): void } | null;
   addEventListener(type: string, listener: (event: never) => void, options?: unknown): void;
   removeEventListener(type: string, listener: (event: never) => void, options?: unknown): void;
   focus(): void;
 }
+interface ImeLike {
+  value: string;
+  style: Record<string, string>;
+  setAttribute(name: string, value: string): void;
+  addEventListener(type: string, listener: (event: never) => void): void;
+  focus(options?: { preventScroll: boolean }): void;
+  remove(): void;
+}
+interface FileLike {
+  name: string;
+  size: number;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+interface PickerLike {
+  type: string;
+  multiple: boolean;
+  accept: string;
+  files: ArrayLike<FileLike> | null;
+  onchange: (() => void) | null;
+  click(): void;
+}
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILES = 8;
+
+async function toBase64(file: FileLike): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return domGlobals.btoa!(binary);
+}
+
 interface HostLike {
   getBoundingClientRect(): RectLike;
 }
@@ -114,6 +151,9 @@ interface DomGlobals {
   };
   ResizeObserver?: new (callback: () => void) => ResizeObserverLike;
   window?: { devicePixelRatio?: number };
+  navigator?: { clipboard?: { writeText(text: string): Promise<void> } };
+  document?: { createElement(tag: "textarea" | "input"): unknown };
+  btoa?: (binary: string) => string;
 }
 
 const domGlobals = globalThis as unknown as DomGlobals;
@@ -304,6 +344,38 @@ function Surface({
     };
   }, [send]);
 
+  /** Sends files from this device to the workbench, which attaches or opens them. */
+  const sendFiles = useCallback(
+    async (list: ArrayLike<FileLike>) => {
+      const files = Array.from(list);
+      const total = files.reduce((sum, file) => sum + file.size, 0);
+      if (!files.length) return;
+      if (files.length > MAX_FILES || total > MAX_FILE_BYTES) {
+        setMessage(`Add up to ${MAX_FILES} files, 10 MB together, at a time.`);
+        return;
+      }
+      send({
+        kind: "drop",
+        files: await Promise.all(
+          files.map(async (file) => ({ name: file.name, data: await toBase64(file) })),
+        ),
+      });
+    },
+    [send],
+  );
+
+  const pickFiles = useCallback(() => {
+    const input = domGlobals.document?.createElement("input") as unknown as PickerLike | undefined;
+    if (!input) return;
+    input.type = "file";
+    input.multiple = true;
+    input.accept = "image/*,video/mp4,video/webm,video/quicktime";
+    input.onchange = () => {
+      if (input.files) void sendFiles(input.files);
+    };
+    input.click();
+  }, [sendFiles]);
+
   // DOM pointer/keyboard/wheel events become egui events in the host-side panel process.
   useEffect(() => {
     const element = canvas.current;
@@ -321,7 +393,7 @@ function Surface({
           : ("primary" as const);
     const onPointerDown = (event: PointerLike) => {
       event.preventDefault();
-      element.focus();
+      ime.focus({ preventScroll: true });
       const { x, y } = position(event);
       send({ kind: "pointerDown", x, y, button: buttonName(event.button) });
     };
@@ -354,38 +426,88 @@ function Surface({
         send({ kind: down ? "keyDown" : "keyUp", key: event.key, ...modifiers });
       }
     };
-    const onKeyDown = (event: KeyLike) => onKey(event, true);
+    const onKeyDown = (event: KeyLike) => {
+      // An input method is composing: its finished text arrives with "compositionend".
+      if (event.isComposing || event.key === "Process") return;
+      const shortcut = (event.ctrlKey || event.metaKey) && !event.altKey;
+      const key = event.key.toLowerCase();
+      // The browser raises "paste" for Ctrl/Cmd+V; sending the key as well would do nothing.
+      if (shortcut && key === "v") return;
+      if (shortcut && (key === "c" || key === "x")) send({ kind: key === "c" ? "copy" : "cut" });
+      else onKey(event, true);
+    };
+    const onPaste = (event: { clipboardData?: { getData(type: string): string } }) => {
+      const text = event.clipboardData?.getData("text/plain");
+      if (text) send({ kind: "paste", text });
+    };
     const onKeyUp = (event: KeyLike) => onKey(event, false);
     const onFocus = () => setFocused(true);
     const onBlur = () => setFocused(false);
     const onContextMenu = (event: PointerLike) => event.preventDefault();
-    const add = (type: string, listener: (event: never) => void, options?: unknown) =>
-      element.addEventListener(type, listener, options);
-    const remove = (type: string, listener: (event: never) => void, options?: unknown) =>
-      element.removeEventListener(type, listener, options);
-    add("pointerdown", onPointerDown as (event: never) => void);
-    add("pointerup", onPointerUp as (event: never) => void);
-    add("pointermove", onPointerMove as (event: never) => void);
-    add("pointerleave", onPointerLeave as (event: never) => void);
-    add("wheel", onWheel as (event: never) => void, { passive: false });
-    add("keydown", onKeyDown as (event: never) => void);
-    add("keyup", onKeyUp as (event: never) => void);
-    add("focus", onFocus as (event: never) => void);
-    add("blur", onBlur as (event: never) => void);
-    add("contextmenu", onContextMenu as (event: never) => void);
-    return () => {
-      remove("pointerdown", onPointerDown as (event: never) => void);
-      remove("pointerup", onPointerUp as (event: never) => void);
-      remove("pointermove", onPointerMove as (event: never) => void);
-      remove("pointerleave", onPointerLeave as (event: never) => void);
-      remove("wheel", onWheel as (event: never) => void);
-      remove("keydown", onKeyDown as (event: never) => void);
-      remove("keyup", onKeyUp as (event: never) => void);
-      remove("focus", onFocus as (event: never) => void);
-      remove("blur", onBlur as (event: never) => void);
-      remove("contextmenu", onContextMenu as (event: never) => void);
+    // Keys go to a hidden text field so that input methods (CJK and others) can compose in it.
+    const ime = domGlobals.document!.createElement("textarea") as unknown as ImeLike;
+    ime.setAttribute("aria-label", "Craft Anything text input");
+    ime.setAttribute("autocomplete", "off");
+    Object.assign(ime.style, {
+      position: "absolute",
+      left: "0",
+      bottom: "0",
+      width: "1px",
+      height: "1px",
+      opacity: "0",
+      pointerEvents: "none",
+    });
+    element.parentNode!.appendChild(ime);
+    const onCompositionEnd = (event: { data?: string }) => {
+      if (event.data) send({ kind: "text", text: event.data });
+      ime.value = "";
     };
-  }, [send]);
+    const onInput = (event: { isComposing?: boolean }) => {
+      if (!event.isComposing) ime.value = "";
+    };
+    const onCanvasFocus = () => ime.focus({ preventScroll: true });
+    const onDragOver = (event: { preventDefault(): void }) => event.preventDefault();
+    const onDrop = (event: {
+      preventDefault(): void;
+      stopPropagation(): void;
+      dataTransfer?: { files: ArrayLike<FileLike> };
+    }) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer) void sendFiles(event.dataTransfer.files);
+    };
+    const listen = (
+      target: { addEventListener: CanvasLike["addEventListener"] },
+      type: string,
+      listener: unknown,
+      options?: unknown,
+    ) => target.addEventListener(type, listener as (event: never) => void, options);
+    const canvasListeners: [string, unknown, unknown?][] = [
+      ["pointerdown", onPointerDown],
+      ["pointerup", onPointerUp],
+      ["pointermove", onPointerMove],
+      ["pointerleave", onPointerLeave],
+      ["wheel", onWheel, { passive: false }],
+      ["focus", onCanvasFocus],
+      ["contextmenu", onContextMenu],
+      ["dragover", onDragOver],
+      ["drop", onDrop],
+    ];
+    for (const [type, listener, options] of canvasListeners)
+      listen(element, type, listener, options);
+    listen(ime, "keydown", onKeyDown);
+    listen(ime, "keyup", onKeyUp);
+    listen(ime, "paste", onPaste);
+    listen(ime, "focus", onFocus);
+    listen(ime, "blur", onBlur);
+    listen(ime, "input", onInput);
+    listen(ime, "compositionend", onCompositionEnd);
+    return () => {
+      for (const [type, listener] of canvasListeners)
+        element.removeEventListener(type, listener as (event: never) => void);
+      ime.remove();
+    };
+  }, [send, sendFiles]);
 
   const drawFrame = useCallback((frame: { png: string; width: number; height: number }) => {
     void (async () => {
@@ -425,7 +547,21 @@ function Surface({
   const subscription = useSubscription(
     craftPanelEvents,
     useMemo(() => ({ workspaceId }), [workspaceId]),
-    drawFrame,
+    useCallback(
+      (event: PanelEvent) => {
+        if (event.type === "frame") drawFrame(event);
+        else if (event.type === "openUrl") void Linking.openURL(event.url);
+        else if (event.type === "pickFiles") pickFiles();
+        else if (event.type === "cursor") {
+          if (canvas.current) canvas.current.style.cursor = event.cursor;
+        }
+        else
+          void domGlobals.navigator?.clipboard
+            ?.writeText(event.text)
+            .catch((error) => setMessage(errorText(error)));
+      },
+      [drawFrame, pickFiles],
+    ),
   );
 
   useEffect(() => {

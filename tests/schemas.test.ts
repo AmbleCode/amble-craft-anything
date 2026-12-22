@@ -127,8 +127,8 @@ describe("panel events", () => {
     for (const kind of panelInputEvent.shape.kind.options)
       expect(panelInputEvent.safeParse({ kind }).success).toBe(true);
     const ok = (value: object) => panelInputEvent.safeParse({ kind: "text", ...value }).success;
-    expect(ok({ text: "x".repeat(4096) })).toBe(true);
-    expect(ok({ text: "x".repeat(4097) })).toBe(false);
+    expect(ok({ text: "x".repeat(1_000_000) })).toBe(true);
+    expect(ok({ text: "x".repeat(1_000_001) })).toBe(false);
     expect(ok({ key: "k".repeat(65) })).toBe(false);
     expect(ok({ x: Number.NaN })).toBe(false);
     expect(ok({ x: Number.POSITIVE_INFINITY })).toBe(false);

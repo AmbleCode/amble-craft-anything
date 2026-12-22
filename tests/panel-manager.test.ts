@@ -73,6 +73,28 @@ describe("PanelManager", () => {
     expect(children()).toHaveLength(3);
   });
 
+  it("passes copy and web link requests on, and nothing else", async () => {
+    const events: unknown[] = [];
+    const abort = new AbortController();
+    const streaming = manager.stream("w", "/a", (event) => events.push(event), abort.signal);
+    await expect.poll(() => children().length).toBe(1);
+    await tick();
+    for (const line of [
+      { type: "copy", text: "abc" },
+      { type: "openUrl", url: "https://example.com" },
+      { type: "openUrl", url: "file:///etc/passwd" },
+    ])
+      children()[0].stdout.write(`${JSON.stringify(line)}\n`);
+    await expect.poll(() => events.length).toBe(2);
+    await tick();
+    expect(events).toEqual([
+      { type: "copy", text: "abc" },
+      { type: "openUrl", url: "https://example.com" },
+    ]);
+    abort.abort();
+    await streaming;
+  });
+
   it("starts one process when calls arrive together", async () => {
     await Promise.all([manager.ensure("w", "/a"), manager.ensure("w", "/a")]);
     expect(children()).toHaveLength(1);

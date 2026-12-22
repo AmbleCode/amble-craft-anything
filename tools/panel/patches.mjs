@@ -62,6 +62,24 @@ export function applyPatches(root) {
                 if window_button(ui, "x", "Close", true).clicked() {`,
   );
 
+  // Attach asks the device in front of the person for files, not a dialog on the computer that
+  // runs the panel. What comes back takes upstream's own dropped-files path.
+  replace(
+    ui("lib.rs"),
+    `    pub fn pick(&mut self, pick: Pick) {
+        if self.headless {
+            return;
+        }`,
+    `    pub fn pick(&mut self, pick: Pick) {
+        if self.headless {
+            return;
+        }
+        if matches!(pick, Pick::Pictures | Pick::Attach) {
+            self.open_url = Some("amble:pick-files".into());
+            return;
+        }`,
+  );
+
   // "Amble agent" is one more agent upstream drives over the Agent Client Protocol.
   const ai = (name) => path.join("crates", "ai", "src", "cli_agents", name);
   replace(

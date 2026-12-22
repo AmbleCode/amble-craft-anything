@@ -74,11 +74,32 @@ export const panelFrame = z
   })
   .strict();
 
+/** What the workbench asks of the screen the person is at. */
+export const panelRequest = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("copy"), text: z.string().max(4_000_000) }).strict(),
+  z
+    .object({
+      type: z.literal("openUrl"),
+      url: z
+        .string()
+        .max(4096)
+        .regex(/^https?:\/\//i),
+    })
+    .strict(),
+  /** Attach was pressed: the files come from the device in front of the person. */
+  z.object({ type: z.literal("pickFiles") }).strict(),
+  z
+    .object({ type: z.literal("cursor"), cursor: z.string().regex(/^[a-z-]{1,32}$/) })
+    .strict(),
+]);
+export const panelEvent = z.union([panelFrame, panelRequest]);
+export type PanelEvent = z.infer<typeof panelEvent>;
+
 /** Streams the panel binary's frames while the workspace panel is mounted. */
 export const craftPanelEvents = defineSubscription({
   name: "craft.panel.events",
   input: z.object({ workspaceId: z.string().min(1) }).strict(),
-  event: panelFrame,
+  event: panelEvent,
 });
 
 export const panelInputEvent = z
@@ -94,6 +115,10 @@ export const panelInputEvent = z
       "text",
       "resize",
       "open",
+      "paste",
+      "copy",
+      "cut",
+      "drop",
     ]),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
@@ -101,7 +126,7 @@ export const panelInputEvent = z
     dx: z.number().finite().optional(),
     dy: z.number().finite().optional(),
     key: z.string().max(64).optional(),
-    text: z.string().max(4096).optional(),
+    text: z.string().max(1_000_000).optional(),
     ctrl: z.boolean().optional(),
     alt: z.boolean().optional(),
     shift: z.boolean().optional(),
@@ -110,6 +135,15 @@ export const panelInputEvent = z
     height: z.number().positive().max(8192).optional(),
     scale: z.number().min(0.5).max(3).optional(),
     path: z.string().max(4096).optional(),
+    /** Files dropped on or picked for the workbench, as base64. */
+    files: z
+      .array(
+        z
+          .object({ name: z.string().min(1).max(255), data: z.string().max(14_000_000) })
+          .strict(),
+      )
+      .max(8)
+      .optional(),
   })
   .strict();
 export type PanelInputEvent = z.infer<typeof panelInputEvent>;
