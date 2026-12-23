@@ -28,6 +28,13 @@ fn main() {
         println!("craft-anything-panel {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if args.first().is_some_and(|a| a == "acp") {
+        if let Err(error) = relay_agent() {
+            eprintln!("craft-anything-panel acp: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Some(tool) = value("--call-tool") {
         let code = call_tool(
             &tool,
@@ -41,7 +48,8 @@ fn main() {
     let width = value("--width").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1280.0);
     let height = value("--height").and_then(|v| v.parse::<f32>().ok()).unwrap_or(820.0);
     let scale = value("--scale").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
-    if let Err(error) = run_panel(project, width, height, scale) {
+    let projects = value("--projects-dir").map(PathBuf::from);
+    if let Err(error) = run_panel(project, projects, width, height, scale) {
         eprintln!("craft-anything-panel: {error}");
         std::process::exit(1);
     }
@@ -90,11 +98,62 @@ fn call_tool(tool: &str, project: Option<PathBuf>, params: Option<String>, mode:
     }
 }
 
-fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> Result<(), String> {
+/// Upstream starts this as its "Amble agent": stdio is passed to the add-on, which answers the
+/// Agent Client Protocol with an ordinary Amble agent.
+fn relay_agent() -> Result<(), String> {
+    let port: u16 = std::env::var("AMBLE_CRAFT_BRIDGE_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .ok_or("Open the Craft Anything panel in Amble to build.")?;
+    let token = std::env::var("AMBLE_CRAFT_BRIDGE_TOKEN").map_err(|e| e.to_string())?;
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    writeln!(socket, "{token}").map_err(|e| e.to_string())?;
+    let mut upload = socket.try_clone().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut upload);
+        let _ = upload.shutdown(std::net::Shutdown::Write);
+    });
+    let mut out = std::io::stdout();
+    let mut reader = std::io::BufReader::new(socket);
+    let mut line = String::new();
+    while reader.read_line(&mut line).map_err(|e| e.to_string())? > 0 {
+        out.write_all(line.as_bytes()).and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+        line.clear();
+    }
+    Ok(())
+}
+
+/// Saved settings with the one AI the panel has: an Amble agent, reached through `acp` above.
+fn panel_session(project: Option<PathBuf>, projects: Option<PathBuf>, config_dir: &std::path::Path) -> Result<Session, String> {
+    let mut settings = Settings::saved_in(config_dir).unwrap_or_default();
+    settings.first_run_done = true;
+    if settings.projects_dir.is_none() {
+        settings.projects_dir = projects;
+    }
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let ai = format!(
+        "[[backends]]\nname = \"Amble agent\"\nkind = \"agent_cli\"\nmodel = \"amble\"\ncommand = {}\nacp = true\n[roles]\nbuilder = \"Amble agent\"\nlead = \"Amble agent\"\n",
+        serde_json::to_string(&program.to_string_lossy()).map_err(|e| e.to_string())?
+    );
+    settings.ai = toml::from_str(&ai).map_err(|e| e.to_string())?;
+    // Upstream reads this file instead of the session while the session is busy. Unsaved, a first
+    // run finds no AI there and takes whichever coding CLI is on this computer.
+    if Settings::saved_in(config_dir).is_some() {
+        settings.save_to(&config_dir.join("config.toml")).map_err(|e| e.message)?;
+    }
+    let mut session = Session::new(settings);
+    if let Some(root) = project {
+        let opened = if root.exists() { Project::open(&root) } else { Project::create(&root, "Craft Anything", Purpose::default()) };
+        session.open_project(opened.map_err(|e| e.message)?).map_err(|e| e.message)?;
+    }
+    Ok(session)
+}
+
+fn run_panel(project: Option<PathBuf>, projects: Option<PathBuf>, width: f32, height: f32, scale: f32) -> Result<(), String> {
     let config_dir = std::env::var_os("CRAFT_ANYTHING_CONFIG_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("craft-anything-panel"));
-    let session = session(project, config_dir, None)?;
+    let session = panel_session(project, projects, &config_dir)?;
     let engine = Engine::shared(session, Vec::new());
     let hub = Arc::new(AiHub::new(engine.clone()));
     let mut size = Size { width, height, scale };
@@ -109,8 +168,10 @@ fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> R
         .wgpu()
         .build_eframe(move |_cc| {
             let mut app = CraftApp::new(engine, hub);
-            app.persist = false;
+            app.persist = true;
             app.headless = false;
+            // Advanced mode's title bar and chat start on the one AI there is.
+            app.state.backend = Some("Amble agent".into());
             app
         });
     harness.set_pixels_per_point(scale);
@@ -118,6 +179,11 @@ fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> R
     let mut seq: u64 = 0;
     let mut last_frame = Instant::now() - Duration::from_secs(1);
     let mut dirty = true;
+    let mut cursor = "default";
+    // Files sent by the viewer land here until upstream has copied them into a project.
+    let dropped_dir = config_dir.join("dropped");
+    let _ = std::fs::remove_dir_all(&dropped_dir);
+    let mut drops: u32 = 0;
     let mut last_poll = Instant::now();
     let stdin = std::io::stdin();
     let (tx, rx) = std::sync::mpsc::channel::<String>();
@@ -151,7 +217,12 @@ fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> R
                 }
                 "input" => {
                     if let Some(event) = command.get("event") {
-                        apply_input(&mut harness, event, size.scale);
+                        if event.get("kind").and_then(Value::as_str) == Some("drop") {
+                            drops += 1;
+                            drop_files(&mut harness, event, &dropped_dir.join(drops.to_string()));
+                        } else {
+                            apply_input(&mut harness, event, size.scale);
+                        }
                         changed = true;
                     }
                 }
@@ -161,6 +232,7 @@ fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> R
         // Apply queued input/resize before the next frame is rendered.
         if changed {
             harness.step();
+            forward_commands(&harness, &mut out, &mut cursor)?;
             dirty = true;
             last_poll = Instant::now();
         }
@@ -168,6 +240,7 @@ fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> R
         if last_poll.elapsed() >= Duration::from_millis(40) {
             last_poll = Instant::now();
             harness.step();
+            forward_commands(&harness, &mut out, &mut cursor)?;
             // Repaint immediately only while the egui app asks for near-term frames or after an
             // input/resize. This keeps an idle workbench from streaming frames continuously.
             let delay = harness
@@ -207,6 +280,106 @@ fn run_panel(project: Option<PathBuf>, width: f32, height: f32, scale: f32) -> R
     }
 }
 
+/// Copying text, opening a link, choosing files and the mouse cursor happen on the screen the
+/// person is at, so the panel does them.
+fn forward_commands(harness: &Harness<'static, CraftApp>, out: &mut std::io::Stdout, cursor: &mut &'static str) -> Result<(), String> {
+    let output = &harness.output().platform_output;
+    let mut lines = Vec::new();
+    for command in &output.commands {
+        match command {
+            egui::OutputCommand::CopyText(text) => lines.push(json!({"type": "copy", "text": text})),
+            egui::OutputCommand::OpenUrl(open) if open.url == "amble:pick-files" => lines.push(json!({"type": "pickFiles"})),
+            egui::OutputCommand::OpenUrl(open) => lines.push(json!({"type": "openUrl", "url": open.url})),
+            _ => {}
+        }
+    }
+    let now = css_cursor(output.cursor_icon);
+    if now != *cursor {
+        *cursor = now;
+        lines.push(json!({"type": "cursor", "cursor": now}));
+    }
+    for line in lines {
+        writeln!(out, "{line}").and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn css_cursor(icon: egui::CursorIcon) -> &'static str {
+    use egui::CursorIcon as C;
+    match icon {
+        C::PointingHand => "pointer",
+        C::Text => "text",
+        C::Grab => "grab",
+        C::Grabbing => "grabbing",
+        C::ResizeHorizontal | C::ResizeEast | C::ResizeWest => "ew-resize",
+        C::ResizeVertical | C::ResizeNorth | C::ResizeSouth => "ns-resize",
+        C::ResizeNwSe => "nwse-resize",
+        C::ResizeNeSw => "nesw-resize",
+        C::ResizeColumn => "col-resize",
+        C::ResizeRow => "row-resize",
+        C::NotAllowed | C::NoDrop => "not-allowed",
+        C::Wait => "wait",
+        C::Progress => "progress",
+        C::Move | C::AllScroll => "move",
+        C::Crosshair => "crosshair",
+        C::Help => "help",
+        _ => "default",
+    }
+}
+
+#[derive(Debug)]
+struct ViewerFile(PathBuf);
+
+impl egui::DroppedFile for ViewerFile {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Writes the viewer's files under `dir` and drops them on the app, which attaches or opens them
+/// as it does a file dragged onto its window.
+fn drop_files(harness: &mut Harness<'static, CraftApp>, event: &Value, dir: &std::path::Path) {
+    let files = event.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    for (index, file) in files.iter().enumerate() {
+        let text = |key: &str| file.get(key).and_then(Value::as_str).unwrap_or_default();
+        // The name is the viewer's: only its last part is used, in a folder of its own.
+        let Some(name) = std::path::Path::new(text("name")).file_name() else { continue };
+        let folder = dir.join(index.to_string());
+        let Some(bytes) = unbase64(text("data")) else { continue };
+        let path = folder.join(name);
+        if std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&path, bytes)).is_ok() {
+            harness.input_mut().dropped_files.push(Arc::new(ViewerFile(path)));
+        }
+    }
+}
+
+fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut count) = (0u32, 0u32);
+    for byte in text.bytes().take_while(|b| *b != b'=') {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Some(out)
+}
+
 fn apply_input(harness: &mut Harness<'static, CraftApp>, event: &Value, scale: f32) {
     let kind = event.get("kind").and_then(Value::as_str).unwrap_or_default();
     let x = event.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32 / scale;
@@ -241,7 +414,8 @@ fn apply_input(harness: &mut Harness<'static, CraftApp>, event: &Value, scale: f
             harness.input_mut().events.push(egui::Event::PointerMoved(pos));
             harness.input_mut().events.push(egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(dx, dy),
+                // The browser counts scrolling down as positive, egui as negative.
+                delta: egui::vec2(-dx, -dy),
                 phase: egui::TouchPhase::Move,
                 source: egui::MouseWheelSource::Unknown,
                 modifiers,
@@ -272,6 +446,20 @@ fn apply_input(harness: &mut Harness<'static, CraftApp>, event: &Value, scale: f
             if let Some(text) = event.get("text").and_then(Value::as_str) {
                 harness.input_mut().events.push(egui::Event::Text(text.to_string()));
             }
+            true
+        }
+        "paste" => {
+            if let Some(text) = event.get("text").and_then(Value::as_str) {
+                harness.input_mut().events.push(egui::Event::Paste(text.to_string()));
+            }
+            true
+        }
+        "copy" => {
+            harness.input_mut().events.push(egui::Event::Copy);
+            true
+        }
+        "cut" => {
+            harness.input_mut().events.push(egui::Event::Cut);
             true
         }
         "pointerLeave" => {

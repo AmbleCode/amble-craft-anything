@@ -83,6 +83,9 @@ jobs:
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "REFUSED: v$VERSION already exists"; exit 1
           fi
+          # The add-on downloads the panel program, so it has to be published first.
+          gh release view "panel-v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,assets |
+            node addon/scripts/panel-release.mjs published
       - name: Install the host compiler the checks read (no install scripts)
         working-directory: amble/app
         run: |

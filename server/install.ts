@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readdir, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -123,7 +123,12 @@ async function doInstall(options: InstallOptions): Promise<string> {
     await rm(target, { recursive: true, force: true });
     await rename(unpacked, target);
     const cli = (await findCli(target, platform)) as string;
-    if (platform !== "win32") await run("chmod", ["+x", cli]);
+    if (process.platform !== "win32" && platform !== "win32") {
+      // The CLI beside the panel is the tool server a building agent starts.
+      await run("chmod", ["+x", cli]);
+      const tools = path.join(path.dirname(cli), "craft-anything-cli");
+      await chmod(tools, 0o755).catch(() => {});
+    }
     return cli;
   } finally {
     await rm(staging, { recursive: true, force: true });

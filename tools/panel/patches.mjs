@@ -17,79 +17,195 @@ export function applyPatches(root) {
   };
   const ui = (name) => path.join("crates", "ui-egui", "src", name);
 
-  // The Amble panel is the inspection workbench (Amble's workspace agent is the only builder).
-  // Force experienced mode, no first-run AI setup, open workbench, and keep agent/chat/model tabs out.
+  // Amble's agents are the AI, so upstream's first-run AI setup is skipped. Every screen stays
+  // upstream's: Home, Make, the project page, questions, game files and the workbench.
   replace(
     ui("lib.rs"),
-    `        let (settings, cargo_env) = {
-            let session = engine.session();
-            (session.settings.clone(), session.cargo())
+    `        i18n::set_language(&settings.language);`,
+    `        // Amble: the agent is chosen in the panel's setup, not by upstream's first run.
+        let settings = {
+            let mut settings = settings;
+            settings.first_run_done = true;
+            settings
         };
         i18n::set_language(&settings.language);`,
-    `        let (mut settings, cargo_env) = {
-            let session = engine.session();
-            (session.settings.clone(), session.cargo())
-        };
-        // Amble: no first-run AI setup and the inspection workbench is the panel's interface.
-        settings.first_run_done = true;
-        settings.mode = craft_anything_engine::Mode::Experienced;
-        i18n::set_language(&settings.language);`,
-  );
-  replace(
-    ui("lib.rs"),
-    `        if self.beginner() || self.state.screen != Screen::Workbench {`,
-    `        if false {`,
-  );
-  replace(
-    ui("state.rs"),
-    `            screen: Screen::Home,`,
-    `            screen: Screen::Workbench,`,
-  );
-  replace(
-    ui("state.rs"),
-    `            bottom: BottomTab::Agent,`,
-    `            bottom: BottomTab::Jobs,`,
   );
 
-  // Settings: hide AI and Builds (provider/model/key and builder settings are not part of this build).
+  // The only AI is the Amble agent: upstream's search for keys, local servers and coding CLIs on
+  // this computer offers none. A CLI it found would build outside Amble and its permissions.
+  replace(
+    ui("lib.rs"),
+    `        let hub = self.hub.clone();
+        self.jobs.spawn("Look for AI on this computer", true, move |_| Ok(Done::Detected(hub.detect_report(), hub.detect_hints())));`,
+    `        self.jobs.spawn("Look for AI on this computer", true, move |_| Ok(Done::Detected(Default::default(), Vec::new())));`,
+  );
+
+  // Provider accounts and API keys belong to Amble's own settings.
   replace(
     ui("settings_ui.rs"),
-    `        (SettingsTab::Ai, "bot", "AI"),\n        (SettingsTab::Builds, "hammer", "Builds"),\n`,
+    `        (SettingsTab::Ai, "bot", "AI"),\n`,
     "",
   );
 
-  // Workbench console: jobs and log only; agent chat and raw model streams are not shown.
+  // The panel is a tab in Amble, not a window: no window buttons that would do nothing, and no
+  // room left for macOS's own.
   replace(
-    ui("workbench.rs"),
-    `        // The Raw tab shows only when Settings turns it on (#547).
-        if !app.state.show_raw && app.state.bottom == BottomTab::Raw {
-            app.state.bottom = BottomTab::Agent;
-        }
-        let mut tabs = vec![("bot", "Agent"), ("activity", jobs_title.as_str()), ("terminal", "Log")];
-        let mut kinds = vec![BottomTab::Agent, BottomTab::Jobs, BottomTab::Log];
-        if app.state.show_raw {
-            tabs.push(("braces", "Raw"));
-            kinds.push(BottomTab::Raw);
-        }`,
-    `        let tabs = vec![("activity", jobs_title.as_str()), ("terminal", "Log")];
-        let kinds = vec![BottomTab::Jobs, BottomTab::Log];`,
+    ui("titlebar.rs"),
+    `pub const NATIVE_FRAME: bool = cfg!(target_os = "macos");`,
+    `pub const NATIVE_FRAME: bool = false;`,
+  );
+  replace(
+    ui("titlebar.rs"),
+    `            if !NATIVE_FRAME {
+                if window_button(ui, "x", "Close", true).clicked() {`,
+    `            if false {
+                if window_button(ui, "x", "Close", true).clicked() {`,
   );
 
-  // Amble wording and the Amble mark instead of the ArtCraft trademark/app icon in the title bar.
+  // Attach asks the device in front of the person for files, not a dialog on the computer that
+  // runs the panel. What comes back takes upstream's own dropped-files path.
   replace(
-    ui("titlebar.rs"),
-    `        let home = ui.add(crate::app_icon(22.0 * s).sense(egui::Sense::click()));`,
-    `        let (home_rect, home) = ui.allocate_exact_size(Vec2::splat(22.0 * s), egui::Sense::click());
-        icons::paint(ui, home_rect, "hammer", 22.0 * s, t.accent);`,
+    ui("lib.rs"),
+    `    pub fn pick(&mut self, pick: Pick) {
+        if self.headless {
+            return;
+        }`,
+    `    pub fn pick(&mut self, pick: Pick) {
+        if self.headless {
+            return;
+        }
+        if matches!(pick, Pick::Pictures | Pick::Attach) {
+            self.open_url = Some("amble:pick-files".into());
+            return;
+        }`,
+  );
+
+  // "Amble agent" is one more agent upstream drives over the Agent Client Protocol.
+  const ai = (name) => path.join("crates", "ai", "src", "cli_agents", name);
+  replace(
+    ai("acp.rs"),
+    `pub const ACP_AGENTS: &[(&str, &[&str])] = &[\n`,
+    `pub const ACP_AGENTS: &[(&str, &[&str])] = &[\n    ("amble", &["acp"]),\n`,
   );
   replace(
-    ui("titlebar.rs"),
-    `ui.label(theme::label_text("Craft Anything", theme::LABEL * s).color(t.text).strong());`,
-    `ui.label(theme::label_text("Amble Craft Anything", theme::LABEL * s).color(t.text).strong());`,
+    ai("mod.rs"),
+    `pub const KNOWN: &[(&str, &str, &str)] = &[\n`,
+    `pub const KNOWN: &[(&str, &str, &str)] = &[\n    ("amble", "craft-anything-panel", "Amble agent"),\n`,
+  );
+  // Builds started from the native panel wait for questions in the project inbox instead of
+  // prompting on stdin; the panel answers them through project_inbox_answer.
+  const rebuildCmd = path.join('apps', 'craft-anything-cli', 'src', 'rebuild_cmd.rs');
+  const nl = String.fromCharCode(10);
+  replace(
+    rebuildCmd,
+    [
+      '                RunEvent::Ask(r) => {',
+      '                    end_line(&mut line_open);',
+      '                    let answer = if a.unattended { auto_answer(&r) } else { prompt_answer(&r) };',
+      '                    run.answer(&r.id, &answer)?;',
+      '                }',
+    ].join(nl),
+    [
+      '                RunEvent::Ask(r) => {',
+      '                    // Amble: the panel UI answers questions through the project inbox instead of stdin.',
+      '                    if std::env::var_os("AMBLE_CRAFT_INBOX_ONLY").is_none() {',
+      '                        end_line(&mut line_open);',
+      '                        let answer = if a.unattended { auto_answer(&r) } else { prompt_answer(&r) };',
+      '                        run.answer(&r.id, &answer)?;',
+      '                    }',
+      '                }',
+    ].join(nl),
+  );
+
+  // Amble: --picture carries pictures of the original for a new project and attachments for a
+  // follow-up; notes in inbox/amble-notes are handed to the running build at its next step.
+  replace(
+    rebuildCmd,
+    [
+      '    #[arg(long)]',
+      '    pub generate_assets: bool,',
+      '}',
+    ].join(nl),
+    [
+      '    #[arg(long)]',
+      '    pub generate_assets: bool,',
+      '    /// Amble: pictures of the original for a new project, or pictures attached to a follow-up.',
+      '    #[arg(long = "picture")]',
+      '    pub pictures: Vec<PathBuf>,',
+      '}',
+    ].join(nl),
   );
   replace(
-    ui("titlebar.rs"),
-    `crate::usage::explain(u, "Since Craft Anything opened.")`,
-    `crate::usage::explain(u, "Since Amble Craft Anything opened.")`,
+    rebuildCmd,
+    [
+      '            (ws, rebuild::project::attached_request(attached, &a.request))',
+      '        }',
+      '    };',
+      '    println!("Project: {}", ws.root.display());',
+    ].join(nl),
+    [
+      '            (ws, rebuild::project::attached_request(attached, &a.request))',
+      '        }',
+      '    };',
+      '    let (mut ws, mut message) = (ws, message);',
+      '    if !a.pictures.is_empty() {',
+      '        if a.continue_in.is_some() {',
+      '            let files = ws.add_attachments(&a.pictures).map_err(|e| e)?;',
+      '            if let Some(text) = message.as_mut() {',
+      '                *text = craft_anything_engine::workspace::with_attachments(text, &files, &ws.root);',
+      '            }',
+      '        } else {',
+      '            ws.add_references(&a.pictures).map_err(|e| e)?;',
+      '        }',
+      '    }',
+      '    let amble_notes = ws.root.join("inbox").join("amble-notes");',
+      '    println!("Project: {}", ws.root.display());',
+    ].join(nl),
   );
+  replace(
+    rebuildCmd,
+    [
+      '        if INTERRUPTED.load(Ordering::SeqCst) {',
+      '            run.stop();',
+      '        }',
+      '        for e in run.poll() {',
+    ].join(nl),
+    [
+      '        if INTERRUPTED.load(Ordering::SeqCst) {',
+      '            run.stop();',
+      '        }',
+      '        if std::env::var_os("AMBLE_CRAFT_INBOX_ONLY").is_some() {',
+      '            let mut files: Vec<PathBuf> = std::fs::read_dir(&amble_notes)',
+      '                .into_iter()',
+      '                .flatten()',
+      '                .flatten()',
+      '                .map(|entry| entry.path())',
+      '                .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))',
+      '                .collect();',
+      '            files.sort();',
+      '            for path in files {',
+      '                if let Ok(bytes) = std::fs::read(&path)',
+      '                    && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)',
+      '                {',
+      '                    let body = value.get("text").and_then(|v| v.as_str()).unwrap_or_default().to_string();',
+      '                    if !body.trim().is_empty() {',
+      '                        let shown = value.get("shown").and_then(|v| v.as_str()).unwrap_or(body.as_str()).to_string();',
+      '                        let pictures: Vec<PathBuf> = value',
+      '                            .get("pictures")',
+      '                            .and_then(|v| v.as_array())',
+      '                            .into_iter()',
+      '                            .flatten()',
+      '                            .filter_map(|v| v.as_str())',
+      '                            .map(PathBuf::from)',
+      '                            .collect();',
+      '                        run.add_note(body, shown, pictures);',
+      '                    }',
+      '                }',
+      '                let _ = std::fs::remove_file(&path);',
+      '            }',
+      '        }',
+      '        for e in run.poll() {',
+    ].join(nl),
+  );
+
 }

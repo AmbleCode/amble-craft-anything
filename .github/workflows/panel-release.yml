@@ -1,0 +1,87 @@
+name: Panel release
+
+# Publishes the panel archives one Panel binaries run already built, as `panel-v<version>` in this
+# repository. The bytes are not rebuilt: each must match the SHA-256 pinned in shared/release.ts on
+# main. Uses no secrets. Runs only when dispatched on main with the typed approval.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID of a successful "Panel binaries" run dispatched on main
+        required: true
+      approval:
+        description: 'Type: publish panel <version in package.json>'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the panel program
+    if: github.ref == 'refs/heads/main' && github.actor == 'syncre02'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Require the approval and a matching build
+        env:
+          APPROVAL: ${{ inputs.approval }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          [[ "$APPROVAL" == "publish panel $version" ]] ||
+            { echo "REFUSED: type: publish panel $version"; exit 1; }
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "REFUSED: run_id is not a number"; exit 1; }
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            --jq '[.path, .event, .head_branch, .conclusion, .head_sha] | @tsv')"
+          IFS=$'\t' read -r workflow event branch conclusion head <<< "$run"
+          [[ "$workflow" == .github/workflows/panel.yml && "$event" == workflow_dispatch &&
+             "$branch" == main && "$conclusion" == success ]] ||
+            { echo "REFUSED: that is not a successful Panel binaries run dispatched on main"; exit 1; }
+          git diff --quiet "$head" HEAD -- tools/panel UPSTREAM.json .github/workflows/panel.yml ||
+            { echo "REFUSED: the panel source changed since that build"; exit 1; }
+          echo "HEAD_SHA=$head" >> "$GITHUB_ENV"
+          if gh release view "panel-v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "REFUSED: panel-v$version already exists"; exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: panel-*
+          merge-multiple: true
+          path: dist
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Require the pinned bytes
+        run: node scripts/panel-release.mjs files dist
+      # Signed by GitHub: these bytes were checked and published by this workflow at this commit.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/craft-anything-panel-*
+      - name: Publish
+        run: |
+          set -euo pipefail
+          # Never "latest": that names the add-on release.
+          gh release create "panel-v$VERSION" dist/craft-anything-panel-* \
+            --repo "$GITHUB_REPOSITORY" --target "$HEAD_SHA" --latest=false \
+            --title "craft-anything panel $VERSION" \
+            --notes "The panel program and command-line tool the Craft Anything add-on $VERSION installs, built from the upstream source pinned in UPSTREAM.json."

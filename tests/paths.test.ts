@@ -76,9 +76,9 @@ describe("one-time migration from the legacy location", () => {
     base = await mkdtemp(path.join(tmpdir(), "craft-migrate-"));
     legacy = path.join(base, "old", "plugin-data", "craft-anything");
     target = path.join(base, "new", "plugin-data", "craft-anything");
-    await mkdir(path.join(legacy, "0.2.7", "bin"), { recursive: true });
+    await mkdir(path.join(legacy, "0.2.9", "bin"), { recursive: true });
     await mkdir(path.join(legacy, "config"), { recursive: true });
-    await writeFile(path.join(legacy, "0.2.7", "bin", "craft-anything-panel"), "binary");
+    await writeFile(path.join(legacy, "0.2.9", "bin", "craft-anything-panel"), "binary");
     await writeFile(path.join(legacy, "config", "settings.toml"), "a = 1");
   });
   afterEach(() => rm(base, { recursive: true, force: true }));
@@ -86,7 +86,7 @@ describe("one-time migration from the legacy location", () => {
   it("copies the data, keeps the old copy, and leaves no staging folder", async () => {
     const result = migrateLegacyData(target, [legacy], log);
     expect(result).toEqual({ status: "copied", from: legacy });
-    expect(await readFile(path.join(target, "0.2.7", "bin", "craft-anything-panel"), "utf8")).toBe("binary");
+    expect(await readFile(path.join(target, "0.2.9", "bin", "craft-anything-panel"), "utf8")).toBe("binary");
     expect(await readFile(path.join(target, "config", "settings.toml"), "utf8")).toBe("a = 1");
     expect((await stat(path.join(legacy, "config", "settings.toml"))).isFile()).toBe(true);
     expect(await readdir(path.dirname(target))).toEqual(["craft-anything"]);
@@ -106,7 +106,7 @@ describe("one-time migration from the legacy location", () => {
     await writeFile(path.join(target, "config", "settings.toml"), "a = 3");
     expect(migrateLegacyData(target, [legacy], log).status).toBe("not-needed");
     expect(await readFile(path.join(target, "config", "settings.toml"), "utf8")).toBe("a = 3");
-    await rm(path.join(target, "0.2.7"), { recursive: true });
+    await rm(path.join(target, "0.2.9"), { recursive: true });
     expect(migrateLegacyData(target, [legacy], log).status).toBe("not-needed");
     expect(await readdir(target)).toEqual(["config"]);
   });

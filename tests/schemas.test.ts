@@ -49,15 +49,15 @@ describe("contract names", () => {
 describe("run_craft_anything_tool input", () => {
   const schema = runCraftAnythingTool.input;
   it("defaults to project mode and empty params", () => {
-    expect(schema.parse({ workspaceId: "w", tool: "core_session_show" })).toEqual({
-      workspaceId: "w",
+    expect(schema.parse({ projectId: "p", workspaceId: "w", tool: "core_session_show" })).toEqual({
+      projectId: "p", workspaceId: "w",
       tool: "core_session_show",
       params: {},
       mode: "project",
     });
   });
   it.each(["core_session_show", "a", "web_site_open", `a${"b".repeat(80)}`])("accepts tool id %s", (tool) => {
-    expect(schema.safeParse({ workspaceId: "w", tool }).success).toBe(true);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", tool }).success).toBe(true);
   });
   it.each([
     "",
@@ -70,26 +70,26 @@ describe("run_craft_anything_tool input", () => {
     `a${"b".repeat(81)}`,
     "--call-tool",
   ])("rejects tool id %j so it can never become a CLI flag or path", (tool) => {
-    expect(schema.safeParse({ workspaceId: "w", tool }).success).toBe(false);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", tool }).success).toBe(false);
   });
   it("rejects unknown keys, empty workspace ids and unknown modes", () => {
-    expect(schema.safeParse({ workspaceId: "w", tool: "a", extra: 1 }).success).toBe(false);
-    expect(schema.safeParse({ workspaceId: "", tool: "a" }).success).toBe(false);
-    expect(schema.safeParse({ workspaceId: "w", tool: "a", mode: "yolo" }).success).toBe(false);
-    expect(schema.safeParse({ workspaceId: "w", tool: "a", params: [1] }).success).toBe(false);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", tool: "a", extra: 1 }).success).toBe(false);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "", tool: "a" }).success).toBe(false);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", tool: "a", mode: "yolo" }).success).toBe(false);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", tool: "a", params: [1] }).success).toBe(false);
   });
 });
 
 describe("open_craft_anything_target input", () => {
   const schema = openCraftAnythingTarget.input;
   it("defaults to Clean room and does not offer project mode", () => {
-    expect(schema.parse({ workspaceId: "w", path: "https://example.com" }).mode).toBe("clean-room");
-    expect(schema.safeParse({ workspaceId: "w", path: "x", mode: "project" }).success).toBe(false);
+    expect(schema.parse({ projectId: "p", workspaceId: "w", path: "https://example.com" }).mode).toBe("clean-room");
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", path: "x", mode: "project" }).success).toBe(false);
   });
   it("bounds the path", () => {
-    expect(schema.safeParse({ workspaceId: "w", path: "" }).success).toBe(false);
-    expect(schema.safeParse({ workspaceId: "w", path: "x".repeat(4097) }).success).toBe(false);
-    expect(schema.safeParse({ workspaceId: "w", path: "x".repeat(4096) }).success).toBe(true);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", path: "" }).success).toBe(false);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", path: "x".repeat(4097) }).success).toBe(false);
+    expect(schema.safeParse({ projectId: "p", workspaceId: "w", path: "x".repeat(4096) }).success).toBe(true);
   });
 });
 
@@ -127,8 +127,8 @@ describe("panel events", () => {
     for (const kind of panelInputEvent.shape.kind.options)
       expect(panelInputEvent.safeParse({ kind }).success).toBe(true);
     const ok = (value: object) => panelInputEvent.safeParse({ kind: "text", ...value }).success;
-    expect(ok({ text: "x".repeat(4096) })).toBe(true);
-    expect(ok({ text: "x".repeat(4097) })).toBe(false);
+    expect(ok({ text: "x".repeat(1_000_000) })).toBe(true);
+    expect(ok({ text: "x".repeat(1_000_001) })).toBe(false);
     expect(ok({ key: "k".repeat(65) })).toBe(false);
     expect(ok({ x: Number.NaN })).toBe(false);
     expect(ok({ x: Number.POSITIVE_INFINITY })).toBe(false);
@@ -160,7 +160,7 @@ describe("status", () => {
       path: null,
       source: null,
       supported: true,
-      expectedVersion: "0.2.7",
+      expectedVersion: "0.2.9",
     };
     expect(statusSchema.safeParse(status).success).toBe(true);
     expect(statusSchema.safeParse({ ...status, source: "network" }).success).toBe(false);

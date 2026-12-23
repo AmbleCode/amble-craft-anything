@@ -21,7 +21,7 @@ describe("release table", () => {
       expect(artifact?.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(artifact?.file).toContain(CRAFT_ANYTHING_VERSION);
       expect(artifact?.url).toMatch(
-        /^https:\/\/github\.com\/AmbleCode\/amble-releases\/releases\/download\/craft-anything-v0\.2\.7\//u,
+        /^https:\/\/github\.com\/AmbleCode\/amble-craft-anything\/releases\/download\/panel-v0\.2\.9\//u,
       );
     }
     expect(artifactFor("freebsd", "x64")).toBeNull();

@@ -30,15 +30,18 @@ mkdirSync(work, { recursive: true });
 console.log(`copying upstream baseline into ${work}`);
 cpSync(upstream, work, { recursive: true });
 
-// Upstream's agent layer is replaced wholesale with Amble's type-only no-AI compatibility crate.
-rmSync(path.join(work, "crates", "ai"), { recursive: true, force: true });
-cpSync(path.join(here, "overrides", "ai"), path.join(work, "crates", "ai"), { recursive: true });
 cpSync(path.join(here, "overrides", "panel"), path.join(work, "apps", "craft-anything-panel"), {
   recursive: true,
 });
+// The ArtCraft app icon is not open source, so the panel draws Amble's own mark in its place.
+cpSync(
+  path.join(here, "overrides", "app-icon.svg"),
+  path.join(work, "assets", "app-icon", "craft-anything.svg"),
+);
 applyPatches(work);
 
-const args = ["build", "-p", "craft-anything-panel", "--release"];
+// The CLI ships beside the panel: it is the tool server a building agent is handed.
+const args = ["build", "-p", "craft-anything-panel", "-p", "craft-anything-cli", "--release"];
 if (target) args.push("--target", target);
 if (checkOnly) args[0] = "check";
 const start = Date.now();
@@ -50,12 +53,14 @@ execFileSync("cargo", args, {
 });
 console.log(`cargo finished in ${((Date.now() - start) / 1000).toFixed(1)}s`);
 if (checkOnly) process.exit(0);
-const name = process.platform === "win32" ? "craft-anything-panel.exe" : "craft-anything-panel";
+const suffix = process.platform === "win32" ? ".exe" : "";
 const targetDir = path.join(work, "target");
-const built = target
-  ? path.join(targetDir, target, "release", name)
-  : path.join(targetDir, "release", name);
+const builtDir = target ? path.join(targetDir, target, "release") : path.join(targetDir, "release");
 if (!out) throw new Error("Pass --out <file>");
 mkdirSync(path.dirname(out), { recursive: true });
-cpSync(built, out);
-console.log(`wrote ${out} (${readFileSync(out).length} bytes)`);
+cpSync(path.join(builtDir, `craft-anything-panel${suffix}`), out);
+cpSync(
+  path.join(builtDir, `craft-anything-cli${suffix}`),
+  path.join(path.dirname(out), `craft-anything-cli${suffix}`),
+);
+console.log(`wrote ${out} (${readFileSync(out).length} bytes) and the CLI beside it`);

@@ -18,7 +18,7 @@ export const INCLUDED = [
   {
     crate: "craft-anything-ai",
     panel: true,
-    note: "Amble override crate; upstream's own tests are gone with its code, so only the Amble-first tests in tests/rust/ai run",
+    note: "agents and the build flow; upstream's own crate, patched to add the Amble agent",
   },
 ];
 
@@ -26,7 +26,7 @@ export const EXCLUDED = [
   {
     crate: "craft-anything-ui-egui",
     reason:
-      "Its unit tests and example use craft_anything_ai::rebuild::StandIns, a test double the Amble ai override does not provide, so they do not compile in the Amble layout (E0433 in src/project.rs). Its snapshot tests also need a graphics adapter. Found by running it; see docs/test-inheritance.md.",
+      "Its snapshot tests need a graphics adapter, which the test runners do not have; see docs/test-inheritance.md.",
   },
   {
     crate: "craft-anything-panel",
@@ -40,7 +40,7 @@ export const EXCLUDED = [
   {
     crate: "craft-anything-cli",
     reason:
-      "Upstream command-line application. Not built for Amble; it links the agent layer that the override removes.",
+      "Upstream command-line application. Shipped beside the panel as the tool server; its tests are not run yet.",
   },
   {
     crate: "craft-anything-web",
