@@ -5,14 +5,16 @@ import { useRpc, type PluginWorkspacePanelProps } from '@amble/plugin/client';
 import { ScrollView } from '@amble/plugin/client/ui';
 import { craftStatus, type CraftRun, type CraftStatus } from '../shared/actions';
 import type { MakeKind } from '../shared/workbench';
+import { GameFilesScreen } from './game-files';
 import { HomeScreen } from './home';
 import { MakeScreen } from './make';
 import { ProjectScreen } from './project';
+import { SettingsScreen } from './settings';
 import { Agent, Install, Surface } from './upstream-panel';
 import { Button, Card, type CraftStyles, useCraftStyles } from './ui';
 import { WorkbenchScreen } from './workbench';
 
-type Screen = 'home' | 'make' | 'project' | 'workbench' | 'setup';
+type Screen = 'home' | 'make' | 'project' | 'workbench' | 'setup' | 'game-files';
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -79,7 +81,7 @@ export function CraftPanel({ workspaceId, theme, layout, navigation }: PluginWor
         <View style={styles.header}>
           <View style={styles.headerMain}>
             <Text style={styles.headerTitle}>Full Craft Anything panel</Text>
-            <Text style={styles.tiny}>The upstream egui workbench is kept as an escape hatch for upstream-only tools such as game-file extraction, pins and attachments.</Text>
+            <Text style={styles.tiny}>Debug escape hatch: the native interface covers study, build, checks, game files, pins, pictures, previews and engines.</Text>
           </View>
           <View style={styles.headerActions}>
             <Button label='Native view' icon='ChevronLeft' compact onPress={() => setShowFull(false)} theme={theme} styles={styles} />
@@ -92,35 +94,27 @@ export function CraftPanel({ workspaceId, theme, layout, navigation }: PluginWor
 
   if (screen === 'setup') {
     return (
-      <View style={styles.fill}>
-        <View style={styles.header}>
-          <View style={styles.headerMain}>
-            <Text style={styles.headerTitle}>Setup</Text>
-            <Text style={styles.tiny}>Agent, panel program and safety defaults</Text>
-          </View>
-          <View style={styles.headerActions}>
-            <Button label='Home' icon='ChevronLeft' compact ghost onPress={() => setScreen('home')} theme={theme} styles={styles} />
-          </View>
-        </View>
-        <ScrollView style={styles.fill} contentContainerStyle={compact ? styles.compactPage : styles.page}>
-          <Card styles={styles}>
-            <Text style={styles.sectionLabel}>Build agent</Text>
-            <Agent />
-            <Text style={styles.tiny}>Builds use the Amble agent chosen here, under its own permissions. Every permission request is answered by you in that agent chat in Amble; Craft Anything never answers them itself.</Text>
-          </Card>
-          <Card styles={styles}>
-            <Text style={styles.sectionLabel}>Panel program</Text>
-            <Install status={status} onChange={setStatus} theme={theme} />
-            <Text style={styles.tiny}>The add-on verifies the downloaded panel checksum before use. The full upstream egui panel stays available as an escape hatch for upstream-only tools.</Text>
-          </Card>
-          <Card styles={styles}>
-            <Text style={styles.sectionLabel}>Safety</Text>
-            <Text style={styles.body}>Clean room is the default: nothing inside the original is read. Deep mode is explicit and only for software you own or may examine.</Text>
-            <Text style={styles.muted}>There are no separate AI providers, API keys or sign-in screens in this add-on. Providers and sign-ins stay in Amble.</Text>
-            <Button label='Open full Craft Anything panel' icon='PanelRight' onPress={() => setShowFull(true)} theme={theme} styles={styles} />
-          </Card>
-        </ScrollView>
-      </View>
+      <SettingsScreen
+        status={status}
+        onStatusChange={setStatus}
+        theme={theme}
+        styles={styles}
+        compact={compact}
+        onBack={() => setScreen('home')}
+        onOpenFull={() => setShowFull(true)}
+      />
+    );
+  }
+
+  if (screen === 'game-files') {
+    return (
+      <GameFilesScreen
+        workspaceId={workspaceId}
+        theme={theme}
+        styles={styles}
+        compact={compact}
+        onBack={() => setScreen('home')}
+      />
     );
   }
 
@@ -196,6 +190,7 @@ export function CraftPanel({ workspaceId, theme, layout, navigation }: PluginWor
         setScreen('project');
       }}
       onOpenWorkbench={() => setScreen('workbench')}
+      onOpenGameFiles={() => setScreen('game-files')}
       onOpenSetup={() => setScreen('setup')}
     />
   );

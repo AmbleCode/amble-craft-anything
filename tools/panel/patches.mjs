@@ -116,4 +116,96 @@ export function applyPatches(root) {
       '                }',
     ].join(nl),
   );
+
+  // Amble: --picture carries pictures of the original for a new project and attachments for a
+  // follow-up; notes in inbox/amble-notes are handed to the running build at its next step.
+  replace(
+    rebuildCmd,
+    [
+      '    #[arg(long)]',
+      '    pub generate_assets: bool,',
+      '}',
+    ].join(nl),
+    [
+      '    #[arg(long)]',
+      '    pub generate_assets: bool,',
+      '    /// Amble: pictures of the original for a new project, or pictures attached to a follow-up.',
+      '    #[arg(long = "picture")]',
+      '    pub pictures: Vec<PathBuf>,',
+      '}',
+    ].join(nl),
+  );
+  replace(
+    rebuildCmd,
+    [
+      '            (ws, rebuild::project::attached_request(attached, &a.request))',
+      '        }',
+      '    };',
+      '    println!("Project: {}", ws.root.display());',
+    ].join(nl),
+    [
+      '            (ws, rebuild::project::attached_request(attached, &a.request))',
+      '        }',
+      '    };',
+      '    let (mut ws, mut message) = (ws, message);',
+      '    if !a.pictures.is_empty() {',
+      '        if a.continue_in.is_some() {',
+      '            let files = ws.add_attachments(&a.pictures).map_err(|e| e)?;',
+      '            if let Some(text) = message.as_mut() {',
+      '                *text = craft_anything_engine::workspace::with_attachments(text, &files, &ws.root);',
+      '            }',
+      '        } else {',
+      '            ws.add_references(&a.pictures).map_err(|e| e)?;',
+      '        }',
+      '    }',
+      '    let amble_notes = ws.root.join("inbox").join("amble-notes");',
+      '    println!("Project: {}", ws.root.display());',
+    ].join(nl),
+  );
+  replace(
+    rebuildCmd,
+    [
+      '        if INTERRUPTED.load(Ordering::SeqCst) {',
+      '            run.stop();',
+      '        }',
+      '        for e in run.poll() {',
+    ].join(nl),
+    [
+      '        if INTERRUPTED.load(Ordering::SeqCst) {',
+      '            run.stop();',
+      '        }',
+      '        if std::env::var_os("AMBLE_CRAFT_INBOX_ONLY").is_some() {',
+      '            let mut files: Vec<PathBuf> = std::fs::read_dir(&amble_notes)',
+      '                .into_iter()',
+      '                .flatten()',
+      '                .flatten()',
+      '                .map(|entry| entry.path())',
+      '                .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))',
+      '                .collect();',
+      '            files.sort();',
+      '            for path in files {',
+      '                if let Ok(bytes) = std::fs::read(&path)',
+      '                    && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)',
+      '                {',
+      '                    let body = value.get("text").and_then(|v| v.as_str()).unwrap_or_default().to_string();',
+      '                    if !body.trim().is_empty() {',
+      '                        let shown = value.get("shown").and_then(|v| v.as_str()).unwrap_or(body.as_str()).to_string();',
+      '                        let pictures: Vec<PathBuf> = value',
+      '                            .get("pictures")',
+      '                            .and_then(|v| v.as_array())',
+      '                            .into_iter()',
+      '                            .flatten()',
+      '                            .filter_map(|v| v.as_str())',
+      '                            .map(PathBuf::from)',
+      '                            .collect();',
+      '                        run.add_note(body, shown, pictures);',
+      '                    }',
+      '                }',
+      '                let _ = std::fs::remove_file(&path);',
+      '            }',
+      '        }',
+      '        for e in run.poll() {',
+    ].join(nl),
+  );
+
 }

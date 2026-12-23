@@ -25,6 +25,35 @@ import {
   getCraftAnythingProject,
   openCraftAnythingTarget,
   runCraftAnythingTool,
+  craftProjectFacts,
+  craftPreview,
+  craftPlay,
+  craftPinsList,
+  craftPinEstimate,
+  craftPinCreate,
+  craftPinOpen,
+  craftPinStop,
+  craftPinRename,
+  craftPinDelete,
+  craftAddReferences,
+  craftAddNote,
+  craftSettingsGet,
+  craftSettingsSet,
+  craftEnginesList,
+  craftEnginesInstall,
+  craftEnginesOpenApp,
+  craftEnginesStopAnalysis,
+  craftPluginsList,
+  craftPluginsAdd,
+  craftPluginsRemove,
+  craftPluginsRefresh,
+  craftBuildBudget,
+  craftCommandLimit,
+  craftProjectAssets,
+  craftGameScan,
+  craftGameList,
+  craftGameExport,
+  craftGameExtract,
 } from './shared/actions';
 import type { BridgeHost } from './server/agent-bridge';
 import { readAgent, writeAgent } from './server/agent-choice';
@@ -35,12 +64,41 @@ import {
   listProjects,
   manageProject,
   projectApprovals,
+  projectBuildBudget,
+  projectCommandLimit,
   projectFolder,
   projectQuestions,
+  projectAssets,
   selectTarget,
   showProject,
   workbenchProject,
 } from './server/inspect';
+import { addBuildNote, addReferences, stagePictures } from './server/pictures';
+import {
+  createPin,
+  deletePin,
+  estimatePin,
+  listProjectPins,
+  openPin,
+  PinRuntime,
+  playProject,
+  renamePin,
+  stopPin,
+} from './server/pins';
+import { builtSiteDir, projectAppDir, projectFacts, StaticSiteManager } from './server/preview';
+import {
+  addPlugin,
+  installEngine,
+  listEngines,
+  listPlugins,
+  openEngineApp,
+  refreshPlugins,
+  removePlugin,
+  setSetting,
+  showSettings,
+  stopAnalysis,
+} from './server/settings';
+import { exportGamePicture, extractGameFile, listGameArchive, scanGame } from './server/game';
 import { installCraftAnything, removeCraftAnything } from './server/install';
 import { PanelManager } from './server/panel';
 import { dataDirectory, legacyDataDirectories, migrateLegacyData } from './server/paths';
@@ -85,6 +143,23 @@ export default function contribute(server: PluginServerContext) {
   migrateLegacyData(root, legacyDataDirectories());
   const panels = new PanelManager(root);
   const rebuilds = new RebuildManager(root);
+  const previews = new StaticSiteManager();
+  const pinRuntime = new PinRuntime();
+  const configDir = path.join(root, 'config');
+
+  async function personCli(): Promise<string> {
+    const cli = await resolveCli(root);
+    if (!cli) throw new Error('Install the Craft Anything tools first.');
+    return resolveSiblingCli(cli.path);
+  }
+
+  async function resolveProjectFor(amble: PluginHandlerContext['amble'], workspaceId: string, project: string) {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const cli = await resolveCli(root);
+    if (!cli) throw new Error('Install the Craft Anything tools first.');
+    const folder = await projectFolder({ workspaceDirectory: directory, project });
+    return { directory, cli: cli.path, folder };
+  }
 
   async function runTool(
     amble: PluginHandlerContext['amble'],
@@ -256,9 +331,11 @@ export default function contribute(server: PluginServerContext) {
     return { result };
   });
 
-  server.handle(craftContinueProject, async ({ workspaceId, project, request, resume, mode }, { amble }) => {
+  server.handle(craftContinueProject, async ({ workspaceId, project, request, resume, mode, pictures }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
     const folder = await projectFolder({ workspaceDirectory: directory, project });
+    if (resume && pictures && pictures.length > 0) throw new Error('Send pictures with a message, not with Continue.');
+    const staged = pictures && pictures.length > 0 ? await stagePictures(root, pictures) : undefined;
     const run = await rebuilds.start({
       workspaceId,
       directory,
@@ -269,6 +346,7 @@ export default function contribute(server: PluginServerContext) {
         mode,
         projectFolder: folder,
         resume,
+        pictures: staged,
       },
       host: bridgeHost(amble),
     });
@@ -307,12 +385,13 @@ export default function contribute(server: PluginServerContext) {
     return { result };
   });
 
-  server.handle(craftStartMake, async ({ workspaceId, kind, target, request, mode }, { amble }) => {
+  server.handle(craftStartMake, async ({ workspaceId, kind, target, request, mode, existing, pictures, generateAssets }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
+    const staged = pictures && pictures.length > 0 ? await stagePictures(root, pictures) : undefined;
     const run = await rebuilds.start({
       workspaceId,
       directory,
-      input: { kind, target, request, mode },
+      input: { kind, target, request, mode, existing, pictures: staged, generateAssets },
       host: bridgeHost(amble),
     });
     return { run };
@@ -394,8 +473,206 @@ export default function contribute(server: PluginServerContext) {
     return { result };
   });
 
+  server.handle(craftProjectFacts, async ({ workspaceId, project }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const folder = await projectFolder({ workspaceDirectory: directory, project });
+    return projectFacts(folder);
+  });
+
+  server.handle(craftPreview, async ({ workspaceId, project }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const folder = await projectFolder({ workspaceDirectory: directory, project });
+    const app = await projectAppDir(folder);
+    const site = await builtSiteDir(app);
+    if (!site) throw new Error('There is no built website in this project yet. Finish a build first; a game or app is started with Play.');
+    const url = await previews.openUrl(site);
+    return { url, site };
+  });
+
+  server.handle(craftPlay, async ({ workspaceId, project, another }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await playProject({ cli: await personCli(), configDir, projectFolder: resolved.folder, another, runtime: pinRuntime });
+    return { result };
+  });
+
+  server.handle(craftPinsList, async ({ workspaceId, project }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const person = await personCli();
+    if (project) {
+      const folder = await projectFolder({ workspaceDirectory: directory, project });
+      const result = await listProjectPins({ cli: person, configDir, projectFolder: folder, projectKey: project, runtime: pinRuntime });
+      return { result };
+    }
+    const listed = await listProjects({ cli: await personCli(), workspaceDirectory: directory });
+    const raw = listed.data && typeof listed.data === 'object' && !Array.isArray(listed.data) ? (listed.data as Record<string, unknown>) : {};
+    const projects = Array.isArray(raw.projects) ? raw.projects : [];
+    const rows: unknown[] = [];
+    for (const value of projects) {
+      const item = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+      const folder = typeof item.folder === 'string' ? item.folder : '';
+      const key = typeof item.key === 'string' ? item.key : '';
+      if (!folder) continue;
+      try {
+        const result = await listProjectPins({ cli: person, configDir, projectFolder: folder, projectKey: key, runtime: pinRuntime });
+        if (Array.isArray(result.pins)) rows.push(...result.pins);
+      } catch {
+        // skip a damaged project
+      }
+    }
+    let copied = 0;
+    for (const row of rows) {
+      const entry = row && typeof row === 'object' && !Array.isArray(row) ? (row as Record<string, unknown>) : {};
+      const pin = entry.pin && typeof entry.pin === 'object' ? (entry.pin as Record<string, unknown>) : {};
+      if (typeof pin.bytes === 'number') copied += pin.bytes;
+    }
+    return { result: { count: rows.length, pins: rows, copied_bytes: copied } };
+  });
+
+  server.handle(craftPinEstimate, async ({ workspaceId, project }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await estimatePin({ cli: await personCli(), configDir, projectFolder: resolved.folder });
+    return { result };
+  });
+
+  server.handle(craftPinCreate, async ({ workspaceId, project, mode, name }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await createPin({ cli: await personCli(), configDir, projectFolder: resolved.folder, mode, name });
+    return { result };
+  });
+
+  server.handle(craftPinOpen, async ({ workspaceId, project, pin, another }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await openPin({ cli: await personCli(), configDir, projectFolder: resolved.folder, pin, another, runtime: pinRuntime });
+    return { result };
+  });
+
+  server.handle(craftPinStop, async ({ workspaceId, project, pin }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await stopPin({ cli: await personCli(), configDir, projectFolder: resolved.folder, pin, runtime: pinRuntime });
+    return { result };
+  });
+
+  server.handle(craftPinRename, async ({ workspaceId, project, pin, name }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await renamePin({ cli: await personCli(), configDir, projectFolder: resolved.folder, pin, name });
+    return { result };
+  });
+
+  server.handle(craftPinDelete, async ({ workspaceId, project, pin }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await deletePin({ cli: await personCli(), configDir, projectFolder: resolved.folder, pin, runtime: pinRuntime });
+    return { result };
+  });
+
+  server.handle(craftAddReferences, async ({ workspaceId, project, pictures }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const folder = await projectFolder({ workspaceDirectory: directory, project });
+    const result = await addReferences(folder, pictures);
+    return { result };
+  });
+
+  server.handle(craftAddNote, async ({ workspaceId, project, text, pictures }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const folder = await projectFolder({ workspaceDirectory: directory, project });
+    const result = await addBuildNote(folder, text, pictures ?? []);
+    return { result };
+  });
+
+  server.handle(craftSettingsGet, async () => {
+    return showSettings({ cli: await personCli(), configDir });
+  });
+
+  server.handle(craftSettingsSet, async ({ key, value }) => {
+    const result = await setSetting({ cli: await personCli(), configDir, key, value });
+    return { result };
+  });
+
+  server.handle(craftEnginesList, async () => {
+    const result = await listEngines({ cli: await personCli(), configDir });
+    return { result };
+  });
+
+  server.handle(craftEnginesInstall, async ({ engine }) => {
+    const result = await installEngine({ cli: await personCli(), configDir, engine });
+    return { result };
+  });
+
+  server.handle(craftEnginesOpenApp, async ({ app }) => {
+    const result = await openEngineApp({ cli: await personCli(), configDir, app });
+    return { result };
+  });
+
+  server.handle(craftEnginesStopAnalysis, async ({ workspaceId, project }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await stopAnalysis({ cli: await personCli(), configDir, project: resolved.folder });
+    return { result };
+  });
+
+  server.handle(craftPluginsList, async () => {
+    const result = await listPlugins({ cli: await personCli(), configDir });
+    return { result };
+  });
+
+  server.handle(craftPluginsAdd, async ({ id, name, command, args, url, replace }) => {
+    const result = await addPlugin({ cli: await personCli(), configDir, id, name, command, args, url, replace });
+    return { result };
+  });
+
+  server.handle(craftPluginsRemove, async ({ id }) => {
+    const result = await removePlugin({ cli: await personCli(), configDir, id });
+    return { result };
+  });
+
+  server.handle(craftPluginsRefresh, async ({ id }) => {
+    const result = await refreshPlugins({ cli: await personCli(), configDir, id });
+    return { result };
+  });
+
+  server.handle(craftBuildBudget, async ({ workspaceId, project, budgetUsd, noLimit }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await projectBuildBudget({ cli: await personCli(), configDir, workspaceDirectory: resolved.directory, project, budgetUsd, noLimit });
+    return { result };
+  });
+
+  server.handle(craftCommandLimit, async ({ workspaceId, project, minutes, fromSettings }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await projectCommandLimit({ cli: await personCli(), configDir, workspaceDirectory: resolved.directory, project, minutes, fromSettings });
+    return { result };
+  });
+
+  server.handle(craftProjectAssets, async ({ workspaceId, project, allow, budgetUsd }, { amble }) => {
+    const resolved = await resolveProjectFor(amble, workspaceId, project);
+    const result = await projectAssets({ cli: await personCli(), configDir, workspaceDirectory: resolved.directory, project, allow, budgetUsd });
+    return { result };
+  });
+
+  server.handle(craftGameScan, async ({ workspaceId, folder }, { amble }) => {
+    await workspaceDirectory(amble, workspaceId);
+    const result = await scanGame({ cli: await personCli(), configDir, folder });
+    return { result };
+  });
+
+  server.handle(craftGameList, async ({ archive, kind, filter }) => {
+    const result = await listGameArchive({ cli: await personCli(), configDir, archive, kind, filter });
+    return { result };
+  });
+
+  server.handle(craftGameExport, async ({ workspaceId, archive, kind, item, outputFolder }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const result = await exportGamePicture({ cli: await personCli(), configDir, workspaceDirectory: directory, archive, kind, item, outputFolder });
+    return { result };
+  });
+
+  server.handle(craftGameExtract, async ({ workspaceId, archive, file, outputFolder, limit }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const result = await extractGameFile({ cli: await personCli(), configDir, workspaceDirectory: directory, archive, file, outputFolder, limit });
+    return { result };
+  });
+
   return () => {
     panels.dispose();
     rebuilds.dispose();
+    previews.dispose();
+    pinRuntime.dispose();
   };
 }

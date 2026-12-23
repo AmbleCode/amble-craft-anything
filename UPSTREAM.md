@@ -40,13 +40,18 @@ adds `apps/craft-anything-panel` from `tools/panel/overrides/panel/`, replaces t
 | `tools/panel/overrides/panel/` | The bridge binary: upstream's `CraftApp` in an offscreen harness, JSON input and PNG frames, `--call-tool <id>` for workspace agents, and `acp`, which relays upstream's agent protocol to the add-on. It configures one AI, "Amble agent". |
 | `tools/panel/overrides/app-icon.svg` | Replaces the ArtCraft app icon, which is not open source. |
 | `tools/panel/patches.mjs` | Skips first-run AI setup, hides the AI settings tab and registers the `amble` agent. |
-| `tools/panel/patches.mjs` (CLI) | Adds AMBLE_CRAFT_INBOX_ONLY to `rebuild_cmd.rs` so the native panel can start builds that wait for project-inbox answers instead of terminal prompts. |
+| `tools/panel/patches.mjs` (CLI) | Adds AMBLE_CRAFT_INBOX_ONLY to `rebuild_cmd.rs` so the native panel can start builds that wait for project-inbox answers instead of terminal prompts; adds repeatable `--picture` to copy reference pictures or follow-up attachments and hand `inbox/amble-notes` notes to a running build at its next step. |
 
 ## Native panel
 
-The add-on panel is a native Amble React Native UI (Home, Make, Project stages, questions and
-approvals, project management and follow-ups, and the inspection workbench) wired through add-on RPCs
-and the sibling headless CLI. Person-only actions such as approval answers, per-kind approval controls
-and project delete run through the sibling CLI as the person. The upstream egui panel binary and its
-ACP bridge remain available as an escape hatch for upstream-only tools such as game-file extraction,
-pins and attachments, so the upstream baseline and reviewed patches stay in place.
+The add-on panel is a native Amble React Native UI (Home and pinned builds, Make with pictures and
+existing-files choice, Game files, Project stages, references/attachments, mid-build notes,
+questions and approvals, limits and generated assets, preview/play, pins, project management and
+follow-ups, Settings for Auto mode/Deep mode/engines/Ghidra/builds/plugins/About, and the inspection
+workbench) wired through add-on RPCs and the sibling headless CLI. Person-only actions such as
+settings, engine installation, plugin management, approval answers, per-kind approval controls and
+project delete run through the sibling CLI as the person, with explicit confirmation before
+`--allow-run` actions. Game files are refused unless Deep mode is on and exports stay inside the
+workspace; website previews use a native loopback static server. The upstream egui panel binary and
+its ACP bridge remain available only as a debug/comparison escape hatch, so the upstream baseline
+and reviewed patches stay in place.

@@ -5,6 +5,7 @@ import { useRpc } from '@amble/plugin/client';
 import { ScrollView } from '@amble/plugin/client/ui';
 import { craftStartMake, type CraftMode, type CraftRun } from '../shared/actions';
 import { findUrl, normalizeUrl, urlProblem, type MakeKind } from '../shared/workbench';
+import { PicturePicker, type PictureDraft } from './pictures';
 import { Agent } from './upstream-panel';
 import { Button, Card, Chip, ErrorNotice, Field, Segmented, type CraftStyles } from './ui';
 
@@ -50,6 +51,9 @@ export function MakeScreen({
   const [target, setTarget] = useState('');
   const [request, setRequest] = useState('');
   const [mode, setMode] = useState<CraftMode>('clean-room');
+  const [existing, setExisting] = useState<'edit' | 'start-from'>('edit');
+  const [pictures, setPictures] = useState<PictureDraft[]>([]);
+  const [generateAssets, setGenerateAssets] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,12 +76,18 @@ export function MakeScreen({
     setBusy(true);
     setError(null);
     try {
+      const picturePayload = pictures.map((picture) =>
+        picture.path ? { name: picture.name, path: picture.path } : { name: picture.name, data: picture.data ?? '' },
+      );
       const result = await start({
         workspaceId,
         kind,
         target: kind === 'fresh' ? undefined : target.trim() || undefined,
         request: request.trim(),
         mode,
+        ...(kind !== 'website' && picturePayload.length > 0 ? { pictures: picturePayload } : {}),
+        ...(kind === 'project' ? { existing } : {}),
+        ...(kind === 'game' && generateAssets ? { generateAssets: true } : {}),
       });
       setBusy(false);
       onStarted(result.run);
@@ -131,9 +141,29 @@ export function MakeScreen({
               <Field value={target} onChangeText={setTarget} placeholder={compact ? 'Full path' : 'For example: C:/Projects/MyApp or /Users/me/Projects/MyApp'} theme={theme} styles={styles} />
               <Text style={styles.tiny}>
                 {kind === 'project'
-                  ? 'Pick a project folder inside this workspace. Its files are edited in place and your files stay yours.'
+                  ? 'Pick a project folder inside this workspace. Your files stay yours; your Amble agent works in that folder.'
                   : 'Clean room studies it from outside (for example pictures of its window). Deep mode lets the agent read its files; use Deep only for software you own or may examine.'}
               </Text>
+              {kind === 'project' ? (
+                <View style={styles.col}>
+                  <Text style={styles.body}>Files already in this folder</Text>
+                  <Segmented
+                    options={[
+                      { value: 'edit', label: 'Edit them in place' },
+                      { value: 'start-from', label: 'Build beside them' },
+                    ]}
+                    value={existing}
+                    onChange={setExisting}
+                    theme={theme}
+                    styles={styles}
+                  />
+                  <Text style={styles.tiny}>
+                    {existing === 'edit'
+                      ? 'These files are the app: the builder edits them in place.'
+                      : 'They are material to start from: the builder reads them and builds the app in an app folder beside them.'}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           ) : null}
 
@@ -161,6 +191,19 @@ export function MakeScreen({
             <Text style={styles.tiny}>There is no original to choose Clean room or Deep for: your own files in the folder are edited in place.</Text>
           )}
 
+          {kind === 'game' ? (
+            <View style={styles.col}>
+              <Chip
+                label={generateAssets ? 'Generated pictures and models: on' : 'Generate custom pictures and models (optional)'}
+                selected={generateAssets}
+                onPress={() => setGenerateAssets((value) => !value)}
+                theme={theme}
+                styles={styles}
+              />
+              <Text style={styles.tiny}>Off unless you turn it on. It is paid per asset within the project budget, using the configured asset provider; no API key is entered here. You can change it later on the project page.</Text>
+            </View>
+          ) : null}
+
           <View style={styles.divider} />
           <Text style={styles.sectionLabel}>2 · Say what you want</Text>
           <Field value={request} onChangeText={setRequest} placeholder={placeholder} multiline theme={theme} styles={styles} />
@@ -170,6 +213,14 @@ export function MakeScreen({
                 <Chip key={suggestion} label={suggestion} onPress={() => setRequest(suggestion)} theme={theme} styles={styles} />
               ))}
             </View>
+          ) : null}
+
+          {kind !== 'website' ? (
+            <>
+              <View style={styles.divider} />
+              <Text style={styles.sectionLabel}>{kind === 'project' ? 'Pictures (optional)' : 'Pictures of the original (optional)'}</Text>
+              <PicturePicker pictures={pictures} onChange={setPictures} placeholder={compact ? 'Picture path' : 'Or a picture path on this computer'} theme={theme} styles={styles} />
+            </>
           ) : null}
 
           <View style={styles.divider} />

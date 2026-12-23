@@ -5,6 +5,7 @@ import { useRpc } from '@amble/plugin/client';
 import { Icon, ScrollView } from '@amble/plugin/client/ui';
 import { craftProjects, type CraftRun } from '../shared/actions';
 import { projectsFrom, statusTone, targetLabel, type ProjectSummary, type Tone } from '../shared/workbench';
+import { PinsPanel } from './pins';
 import { Badge, Button, Card, EmptyState, ErrorNotice, IconButton, type CraftStyles } from './ui';
 
 function errorText(error: unknown): string {
@@ -19,6 +20,7 @@ export function HomeScreen({
   onOpenMake,
   onOpenProject,
   onOpenWorkbench,
+  onOpenGameFiles,
   onOpenSetup,
 }: {
   workspaceId: string;
@@ -28,6 +30,7 @@ export function HomeScreen({
   onOpenMake: (kind?: 'fresh' | 'project') => void;
   onOpenProject: (key: string) => void;
   onOpenWorkbench: () => void;
+  onOpenGameFiles: () => void;
   onOpenSetup: () => void;
 }) {
   const readProjects = useRpc(craftProjects);
@@ -76,6 +79,7 @@ export function HomeScreen({
             <Button label='Make my own version' icon='Sparkles' primary onPress={() => onOpenMake('fresh')} theme={theme} styles={styles} />
             <Button label='Work on my project' icon='FolderOpen' onPress={() => onOpenMake('project')} theme={theme} styles={styles} />
             <Button label='Just look inside' icon='Search' onPress={onOpenWorkbench} theme={theme} styles={styles} />
+            <Button label='Game files' icon='Package' onPress={onOpenGameFiles} theme={theme} styles={styles} />
           </View>
         </Card>
 
@@ -126,6 +130,7 @@ export function HomeScreen({
             </Card>
           ))}
         </View>
+        <PinsPanel workspaceId={workspaceId} onOpenProject={onOpenProject} theme={theme} styles={styles} />
       </ScrollView>
     </View>
   );

@@ -85,6 +85,12 @@ describe("tools/panel/patches.mjs against the pinned upstream", () => {
     expect(
       await readFile(path.join(work, "apps", "craft-anything-cli", "src", "rebuild_cmd.rs"), "utf8"),
     ).toContain("AMBLE_CRAFT_INBOX_ONLY");
+    const rebuildSource = await readFile(path.join(work, "apps", "craft-anything-cli", "src", "rebuild_cmd.rs"), "utf8");
+    expect(rebuildSource).toContain("pub pictures: Vec<PathBuf>,");
+    expect(rebuildSource).toContain("add_references(&a.pictures)");
+    expect(rebuildSource).toContain("add_attachments(&a.pictures)");
+    expect(rebuildSource).toContain("amble-notes");
+    expect(rebuildSource).toContain("run.add_note(body, shown, pictures);");
   });
 
   it("fails loudly when an anchor is gone, so an upstream bump cannot slip through", async () => {

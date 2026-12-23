@@ -9,29 +9,45 @@ shows the study, build and inspection experience.
 ## What it does
 
 - **Native Amble interface**: the workspace panel is a responsive React Native UI styled with
-  Amble's theme: Home with your projects, Make (choose a website, app, game or a fresh start, then
-  target, request, Amble agent and Clean room/Deep mode), the Project page (Study, Build, Check,
-  Ready stages, activity feed, questions and waiting-for-person states), and the inspection
-  workbench (targets, functions, strings, imports, sections, classes, modules, resources, saved
-  findings, evidence, unknowns, jobs and log).
-- **Wired to real data and actions**: panel RPCs (craft.workbench, craft.projects, craft.project,
-  craft.answer, craft.approvals, craft.questions, craft.make.start, craft.make.stop, craft.continue,
-  craft.manage, craft.select-target, craft.open) call the installed engine with fixed views or the
-  person-mode sibling CLI for approvals, questions and project management. Make starts the sibling
-  headless rebuild CLI with a loopback ACP bridge to the Amble agent chosen in setup; projects
-  are stored under craft-anything/ in the workspace or edited in place inside it. Questions and
+  Amble's theme: Home with your projects and pinned builds, Game files, Make (website, app, game,
+  project or fresh start; target, request, pictures of the original, existing-files edit or
+  build-beside choice, Amble agent and Clean room/Deep mode), the Project page (Study, Build,
+  Check, Ready stages, activity feed, picture references and message attachments, mid-build
+  notes, questions and approval cards, build limits and generated assets, preview/play, pinned
+  builds, rename/duplicate/delete/open folder), Settings (General, Safety, Engines and Ghidra,
+  Builds, Plugins, About) and the inspection workbench (targets, functions, strings, imports,
+  sections, classes, modules, resources, saved findings, evidence, unknowns, jobs and log).
+- **Wired to real data and actions**: panel RPCs call the installed engine with fixed views or the
+  person-mode sibling CLI for settings, engines, plugins, approvals, questions, project
+  management, limits, pins, game files and previews/play. Make starts the sibling headless rebuild
+  CLI with a loopback ACP bridge to the Amble agent chosen in setup; projects are stored under
+  craft-anything/ in the workspace or edited in place inside it. Pictures of the original and
+  follow-up attachments are copied into the project; mid-build notes are delivered to the running
+  build at its next step; website previews use a native loopback static server; Play and pinned
+  program builds are launched only after an explicit button press; engine installs, Ghidra setup,
+  game-file reads and plugin refreshes keep explicit confirmation and consent flags. Questions and
   approval cards are answered natively in the project page. The workbench reads the shared
   craft-anything.cany project and supports explicit Deep-mode inspection.
-- **Upstream panel as an escape hatch**: the real upstream crates/ui-egui interface is still built
-  as craft-anything-panel through the reviewed patches in tools/panel/ (and remains installable on
-  demand with checksum verification). Full panel opens it for upstream-only screens not needed by the
-  native study, build, check and inspection flow (such as game-file extraction, build pins and
-  attachments).
+- **Upstream panel as a debug escape hatch**: the real upstream crates/ui-egui interface is still
+  built as craft-anything-panel through the reviewed patches in tools/panel/ (and remains
+  installable on demand with checksum verification). Every ordinary study, build, check, workbench,
+  game-file, pin, picture/note, preview/play, engine and settings flow is native; Full panel is only
+  a debug/comparison escape hatch and no ordinary flow requires it.
 - **Approvals and project controls**: project approval cards (Allow once, Always for this project,
   Do not allow) are answered natively, with per-kind Default/Allow/Ask/Refuse controls, builder
   questions Ask me/Decide yourself, follow-up messages, Pause/Continue/resume, It is done,
   rename/duplicate/delete and open folder. Study or edit a project folder inside the workspace in
-  place from Work on my project.
+  place from Work on my project, or build beside its files. Build spending limits, command time
+  limits and generated-asset switches/budgets are editable on the project page.
+- **Pins, previews, game files and engines**: pinned builds can be sized, created frozen or
+  light, opened (websites served on loopback, programs launched explicitly), stopped, renamed and
+  removed natively. Finished websites preview on loopback and finished games/apps play with
+  project_play after an explicit click. Game files (Unreal pak/IoStore, Unity assets/bundles,
+  Godot paks) require Deep mode, ask for permission once per game folder, save pictures and pak
+  files only inside the workspace, and explain IoStore's picture limitation. Settings covers Auto
+  mode and its effective approval/question behaviour, Deep mode, runtime study, build tuning,
+  Ghidra status and memory plus installation, game engine setup, external engine installation,
+  and MCP plugin list/add/remove/refresh.
 - **Installed on demand**: press Download and install in the panel (or open it from workspace
   panels / Command Center). The add-on downloads the pinned Amble-built panel archive for this
   computer, verifies its SHA-256 and unpacks it into the plugin data folder. Nothing downloads
@@ -72,7 +88,11 @@ The add-on installs one panel program, released from this repository. In order:
 ## Safety defaults
 
 - Clean room is the default for Make, craft.open and workbench inspection. Deep mode is explicit,
-  for software you own or may examine, and never silently enabled.
+  for software you own or may examine, and never silently enabled. Game files are refused by the
+  server unless Deep mode is on, require an explicit permission confirmation before any export or
+  extraction, and keep saved output inside the workspace. Engine installation, plugin refresh,
+  Play and pinned program launches use the person CLI's --allow-run only after native UI
+  confirmation.
 - The workbench's local-target open and Deep-only views are refused in Clean room, by the server
   as well as the UI.
 - Tools that would run code or change a device keep upstream's consent behaviour and are refused
@@ -87,7 +107,10 @@ layout; tests/inspect.test.ts covers the read-only project inspector without cre
 projects; tests/workbench-model.test.ts covers the native row/stage/question/feed logic;
 tests/rebuild.test.ts and tests/rebuild-config.test.ts cover starting the headless build CLI as an
 Amble agent; tests/workbench-tools.test.ts covers the new panel RPCs, Clean-room refusals, project keys,
-approval cards/answers, approval settings and project management. The panel compiles in GitHub Actions (Panel binaries), and builds the five platform
+approval cards/answers, approval settings, project management, settings, engines, plugins, limits,
+assets, pins, website preview/facts, reference pictures, mid-build notes, play and Deep-gated game
+files; tests/rebuild.test.ts covers picture flags and the edit/build-beside choice; tests/patches.test.ts
+covers the CLI picture and note hooks. The panel compiles in GitHub Actions (Panel binaries), and builds the five platform
 archives and their SHA-256 sums.
 
 Not yet exercised: starting the panel binary inside an installed Amble host, rendering its egui

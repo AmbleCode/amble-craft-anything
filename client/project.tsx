@@ -1,24 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
 import type { PluginTheme } from '@amble/plugin';
 import { useRpc } from '@amble/plugin/client';
 import { Icon, ScrollView } from '@amble/plugin/client/ui';
 import {
+  craftAddNote,
+  craftAddReferences,
   craftAnswerQuestion,
   craftApprovals,
+  craftBuildBudget,
+  craftCommandLimit,
   craftContinueProject,
   craftManageProject,
+  craftPlay,
+  craftPreview,
   craftProject,
+  craftProjectAssets,
+  craftProjectFacts,
   craftProjects,
   craftQuestions,
   craftStopMake,
   type CraftMode,
   type CraftRun,
+  type ProjectFacts,
 } from '../shared/actions';
 import {
   APPROVAL_AUTO_NOTE,
   APPROVAL_CHOICES,
   agentPermissionWaiting,
+  asRecord,
   approvalCardModel,
   approvalChoiceFor,
   approvalModeFromChoice,
@@ -42,6 +52,8 @@ import {
   type ProjectQuestion,
   type StageView,
 } from '../shared/workbench';
+import { PicturePicker, type PictureDraft } from './pictures';
+import { PinsPanel } from './pins';
 import { Surface } from './upstream-panel';
 import {
   Badge,
@@ -63,6 +75,14 @@ function errorText(error: unknown): string {
 }
 
 const DONE_LABEL = 'It' + String.fromCharCode(39) + 's done';
+const SPENDING_CHOICES = [5, 10, 25, 50, 100];
+const COMMAND_CHOICES = [10, 20, 30, 60, 120, 240, 480];
+
+function picturePayload(list: PictureDraft[]) {
+  return list.map((picture) =>
+    picture.path ? { name: picture.name, path: picture.path } : { name: picture.name, data: picture.data ?? '' },
+  );
+}
 
 export function ProjectScreen({
   workspaceId,
@@ -97,6 +117,14 @@ export function ProjectScreen({
   const continueProject = useRpc(craftContinueProject);
   const manageProject = useRpc(craftManageProject);
   const stopRun = useRpc(craftStopMake);
+  const readFacts = useRpc(craftProjectFacts);
+  const previewWebsite = useRpc(craftPreview);
+  const playBuild = useRpc(craftPlay);
+  const addReferences = useRpc(craftAddReferences);
+  const addNote = useRpc(craftAddNote);
+  const readBudget = useRpc(craftBuildBudget);
+  const setCommandLimitRpc = useRpc(craftCommandLimit);
+  const readProjectAssets = useRpc(craftProjectAssets);
   const [key, setKey] = useState<string | null>(projectKey);
   const [data, setData] = useState<unknown>(null);
   const [exists, setExists] = useState<boolean | null>(null);
@@ -123,6 +151,19 @@ export function ProjectScreen({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [showFull, setShowFull] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [facts, setFacts] = useState<ProjectFacts | null>(null);
+  const [showReferencePicker, setShowReferencePicker] = useState(false);
+  const [referencePictures, setReferencePictures] = useState<PictureDraft[]>([]);
+  const [referenceBusy, setReferenceBusy] = useState(false);
+  const [messagePictures, setMessagePictures] = useState<PictureDraft[]>([]);
+  const [noteText, setNoteText] = useState('');
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [playBusy, setPlayBusy] = useState(false);
+  const [budget, setBudget] = useState<Record<string, unknown> | null>(null);
+  const [commandLimit, setCommandLimit] = useState<Record<string, unknown> | null>(null);
+  const [assetSettings, setAssetSettings] = useState<{ generate_assets: boolean; budget_usd: number; spent_usd: number } | null>(null);
+  const [limitsBusy, setLimitsBusy] = useState<string | null>(null);
 
   const currentRun = useMemo(() => {
     if (focusedRunId) {
@@ -187,6 +228,38 @@ export function ProjectScreen({
     }
   }, [readApprovals, readQuestions, workspaceId, key]);
 
+  const loadFacts = useCallback(async () => {
+    if (!key) return;
+    try {
+      setFacts(await readFacts({ workspaceId, project: key }));
+    } catch {
+      // keep the last facts while polling
+    }
+  }, [readFacts, workspaceId, key]);
+
+  const loadLimits = useCallback(async () => {
+    if (!key) return;
+    try {
+      const [b, c, a] = await Promise.all([
+        readBudget({ workspaceId, project: key }),
+        setCommandLimitRpc({ workspaceId, project: key }),
+        readProjectAssets({ workspaceId, project: key }),
+      ]);
+      setBudget(asRecord(b.result));
+      setCommandLimit(asRecord(c.result));
+      const assets = asRecord(a.result);
+      if (assets) {
+        setAssetSettings({
+          generate_assets: assets.generate_assets === true,
+          budget_usd: typeof assets.budget_usd === 'number' ? assets.budget_usd : 0,
+          spent_usd: typeof assets.spent_usd === 'number' ? assets.spent_usd : 0,
+        });
+      }
+    } catch {
+      // keep the last limits
+    }
+  }, [readBudget, setCommandLimitRpc, readProjectAssets, workspaceId, key]);
+
   useEffect(() => {
     void loadRuns();
     const timer = setInterval(() => void loadRuns(), 2000);
@@ -195,20 +268,30 @@ export function ProjectScreen({
 
   useEffect(() => {
     void loadProject();
-    const timer = setInterval(() => void loadProject(), 2500);
+    void loadFacts();
+    const timer = setInterval(() => {
+      void loadProject();
+      void loadFacts();
+    }, 2500);
     return () => clearInterval(timer);
-  }, [loadProject]);
+  }, [loadProject, loadFacts]);
 
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
+
+  useEffect(() => {
+    void loadLimits();
+  }, [loadLimits]);
 
   const refresh = useCallback(() => {
     setRefreshing(true);
     void loadRuns();
     void loadProject();
     void loadSettings();
-  }, [loadRuns, loadProject, loadSettings]);
+    void loadFacts();
+    void loadLimits();
+  }, [loadRuns, loadProject, loadSettings, loadFacts, loadLimits]);
 
   const sendAnswer = async (
     question: ProjectQuestion,
@@ -248,14 +331,17 @@ export function ProjectScreen({
     setActionError(null);
     setActionNotice(null);
     try {
+      const pictures = picturePayload(messagePictures);
       const result = await continueProject({
         workspaceId,
         project: key,
         request: prompt.trim(),
         resume: false,
         mode: promptMode,
+        ...(pictures.length > 0 ? { pictures } : {}),
       });
       setPrompt('');
+      setMessagePictures([]);
       setRunResponse(result.run);
       await loadRuns();
       await loadProject();
@@ -291,6 +377,147 @@ export function ProjectScreen({
       await loadRuns();
     } catch (failure) {
       setActionError(errorText(failure));
+    }
+  };
+
+  const addReferencePictures = async (list: PictureDraft[]) => {
+    if (!key || list.length === 0 || referenceBusy) return;
+    setReferenceBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const result = await addReferences({ workspaceId, project: key, pictures: picturePayload(list) });
+      const data = asRecord(result.result);
+      const added = typeof data?.added === 'number' ? data.added : list.length;
+      setActionNotice('Added ' + String(added) + (added === 1 ? ' picture' : ' pictures') + ' of the original for the builder to match.');
+      setReferencePictures([]);
+      setShowReferencePicker(false);
+      await loadFacts();
+    } catch (failure) {
+      setActionError(errorText(failure));
+    } finally {
+      setReferenceBusy(false);
+    }
+  };
+
+  const sendNote = async () => {
+    if (!key || !noteText.trim() || noteBusy) return;
+    setNoteBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const pictures = picturePayload(messagePictures);
+      await addNote({
+        workspaceId,
+        project: key,
+        text: noteText.trim(),
+        ...(pictures.length > 0 ? { pictures } : {}),
+      });
+      setNoteText('');
+      setMessagePictures([]);
+      setActionNotice('Note queued. The builder gets it at its next step, and you can keep working.');
+      await loadProject();
+    } catch (failure) {
+      setActionError(errorText(failure));
+    } finally {
+      setNoteBusy(false);
+    }
+  };
+
+  const openPreview = async () => {
+    if (!key || previewBusy) return;
+    setPreviewBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const result = await previewWebsite({ workspaceId, project: key });
+      await Linking.openURL(result.url);
+      setActionNotice('Preview served from your built website at ' + result.url);
+    } catch (failure) {
+      setActionError(errorText(failure));
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const openPlay = async () => {
+    if (!key || playBusy) return;
+    setPlayBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const result = await playBuild({ workspaceId, project: key });
+      const data = asRecord(result.result);
+      if (data?.already_running === true) setActionNotice('It is already running.');
+      else if (typeof data?.started === 'string') setActionNotice('Started ' + data.started);
+      else setActionNotice('Started the finished project.');
+      await loadFacts();
+    } catch (failure) {
+      setActionError(errorText(failure));
+    } finally {
+      setPlayBusy(false);
+    }
+  };
+
+  const changeBudget = async (usd: number | null) => {
+    if (!key || limitsBusy) return;
+    setLimitsBusy('budget');
+    setActionError(null);
+    try {
+      const result = await readBudget(
+        usd === null
+          ? { workspaceId, project: key, noLimit: true }
+          : { workspaceId, project: key, budgetUsd: usd },
+      );
+      setBudget(asRecord(result.result));
+    } catch (failure) {
+      setActionError(errorText(failure));
+    } finally {
+      setLimitsBusy(null);
+    }
+  };
+
+  const changeCommandLimit = async (choice: number | 'settings') => {
+    if (!key || limitsBusy) return;
+    setLimitsBusy('command');
+    setActionError(null);
+    try {
+      const result = await setCommandLimitRpc(
+        choice === 'settings'
+          ? { workspaceId, project: key, fromSettings: true }
+          : { workspaceId, project: key, minutes: choice },
+      );
+      setCommandLimit(asRecord(result.result));
+    } catch (failure) {
+      setActionError(errorText(failure));
+    } finally {
+      setLimitsBusy(null);
+    }
+  };
+
+  const changeAssets = async (next: { allow?: boolean; budgetUsd?: number }) => {
+    if (!key || limitsBusy) return;
+    setLimitsBusy('assets');
+    setActionError(null);
+    try {
+      const result = await readProjectAssets({
+        workspaceId,
+        project: key,
+        ...(next.allow !== undefined ? { allow: next.allow } : {}),
+        ...(next.budgetUsd !== undefined ? { budgetUsd: next.budgetUsd } : {}),
+      });
+      const assets = asRecord(result.result);
+      if (assets) {
+        setAssetSettings({
+          generate_assets: assets.generate_assets === true,
+          budget_usd: typeof assets.budget_usd === 'number' ? assets.budget_usd : 0,
+          spent_usd: typeof assets.spent_usd === 'number' ? assets.spent_usd : 0,
+        });
+      }
+    } catch (failure) {
+      setActionError(errorText(failure));
+    } finally {
+      setLimitsBusy(null);
     }
   };
 
@@ -369,7 +596,7 @@ export function ProjectScreen({
         <View style={styles.header}>
           <View style={styles.headerMain}>
             <Text style={styles.headerTitle}>Full Craft Anything panel</Text>
-            <Text style={styles.tiny}>The upstream workbench remains available as an escape hatch for upstream-only tools.</Text>
+            <Text style={styles.tiny}>Debug escape hatch: every ordinary study, build, check, workbench, pin and picture flow is native.</Text>
           </View>
           <View style={styles.headerActions}>
             <Button label='Native view' icon='ChevronLeft' compact onPress={() => setShowFull(false)} theme={theme} styles={styles} />
@@ -442,6 +669,14 @@ export function ProjectScreen({
   const raw = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
   const lastReply = typeof raw?.last_reply === 'string' ? raw.last_reply : '';
   const deleteWording = 'Its folder is deleted with everything in it: what was built, the checks and the conversation. If Craft Anything was editing your own files in place, those files stay.';
+  const budgetUsd = budget && typeof budget.budget_usd === 'number' ? budget.budget_usd : null;
+  const billedUsd = budget && typeof budget.api_billed_usd === 'number' ? budget.api_billed_usd : null;
+  const usageUnreadable = budget?.usage_unreadable === true;
+  const ownCommandMinutes = commandLimit && typeof commandLimit.minutes === 'number' ? commandLimit.minutes : null;
+  const settingsCommandMinutes = commandLimit && typeof commandLimit.settings_minutes === 'number' ? commandLimit.settings_minutes : null;
+  const effectCommandMinutes = commandLimit && typeof commandLimit.in_effect_minutes === 'number' ? commandLimit.in_effect_minutes : null;
+  const stackText = (summary?.stack ?? '').toLowerCase();
+  const gameProject = ['godot', 'unity', 'unreal', 'macroquad', 'rust'].some((word) => stackText.includes(word));
 
   return (
     <View style={styles.fill}>
@@ -502,6 +737,130 @@ export function ProjectScreen({
                   <Button label='Start another' icon='Sparkles' onPress={onOpenMake} theme={theme} styles={styles} />
                 </View>
               </Card>
+
+              <Card styles={styles}>
+                <Text style={styles.sectionLabel}>Pictures of the original</Text>
+                <Text style={styles.muted}>
+                  {facts
+                    ? facts.references === 0
+                      ? 'None yet. Screenshots help it look right.'
+                      : String(facts.references) + (facts.references === 1 ? ' picture' : ' pictures') + ' to match.'
+                    : 'Checking pictures…'}
+                </Text>
+                <View style={styles.wrap}>
+                  <Button
+                    label={showReferencePicker ? 'Close' : 'Add pictures of the original'}
+                    icon='Image'
+                    compact
+                    onPress={() => setShowReferencePicker((value) => !value)}
+                    theme={theme}
+                    styles={styles}
+                  />
+                </View>
+                {showReferencePicker ? (
+                  <View style={styles.col}>
+                    <PicturePicker
+                      pictures={referencePictures}
+                      onChange={setReferencePictures}
+                      placeholder='Or a picture path on this computer'
+                      theme={theme}
+                      styles={styles}
+                      disabled={referenceBusy}
+                    />
+                    {referencePictures.length > 0 ? (
+                      <Button
+                        label={referenceBusy ? 'Adding…' : 'Add these pictures'}
+                        icon='Plus'
+                        primary
+                        compact
+                        disabled={referenceBusy}
+                        onPress={() => void addReferencePictures(referencePictures)}
+                        theme={theme}
+                        styles={styles}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+              </Card>
+
+              <Card styles={styles}>
+                <Text style={styles.sectionLabel}>Build limits</Text>
+                <Text style={styles.tiny}>Spending limit</Text>
+                <View style={styles.wrap}>
+                  <Chip label='No limit' selected={budgetUsd === null} onPress={() => void changeBudget(null)} theme={theme} styles={styles} />
+                  {SPENDING_CHOICES.map((usd) => (
+                    <Chip
+                      key={usd}
+                      label={String.fromCharCode(36) + usd.toFixed(2)}
+                      selected={budgetUsd !== null && Math.abs(budgetUsd - usd) < 0.005}
+                      onPress={() => void changeBudget(usd)}
+                      theme={theme}
+                      styles={styles}
+                    />
+                  ))}
+                </View>
+                <Text style={styles.tiny}>
+                  {usageUnreadable
+                    ? 'What API keys were billed is not known: the usage record cannot be read.'
+                    : billedUsd !== null
+                      ? 'Billed to API keys so far: ' + String.fromCharCode(36) + billedUsd.toFixed(2)
+                      : 'Loading spending…'}
+                </Text>
+                <View style={styles.divider} />
+                <Text style={styles.tiny}>Command time limit</Text>
+                <View style={styles.wrap}>
+                  <Chip
+                    label={'From Settings' + (settingsCommandMinutes !== null ? ' (' + String(settingsCommandMinutes) + ' min)' : '')}
+                    selected={ownCommandMinutes === null}
+                    onPress={() => void changeCommandLimit('settings')}
+                    theme={theme}
+                    styles={styles}
+                  />
+                  {COMMAND_CHOICES.map((minutes) => (
+                    <Chip
+                      key={minutes}
+                      label={String(minutes) + ' min'}
+                      selected={ownCommandMinutes === minutes}
+                      onPress={() => void changeCommandLimit(minutes)}
+                      theme={theme}
+                      styles={styles}
+                    />
+                  ))}
+                </View>
+                <Text style={styles.tiny}>
+                  {effectCommandMinutes !== null
+                    ? 'In effect: ' + String(effectCommandMinutes) + ' min' + (ownCommandMinutes === null ? ' (from Settings)' : '')
+                    : 'Loading command limit…'}
+                </Text>
+              </Card>
+
+              {gameProject && assetSettings ? (
+                <Card styles={styles}>
+                  <Text style={styles.sectionLabel}>Generated assets</Text>
+                  <Text style={styles.muted}>Let the builder generate pictures and 3D models for this game? Paid per asset from the project budget, and only with an asset provider key.</Text>
+                  <View style={styles.wrap}>
+                    <Chip
+                      label='Allow generated assets'
+                      selected={assetSettings.generate_assets}
+                      onPress={() => void changeAssets({ allow: !assetSettings.generate_assets })}
+                      theme={theme}
+                      styles={styles}
+                    />
+                  </View>
+                  <Text style={styles.tiny}>
+                    {String.fromCharCode(36) + assetSettings.spent_usd.toFixed(2) + ' spent of ' + String.fromCharCode(36) + assetSettings.budget_usd.toFixed(2)}
+                  </Text>
+                  <Button
+                    label='Raise budget by $5'
+                    icon='Plus'
+                    compact
+                    disabled={limitsBusy !== null}
+                    onPress={() => void changeAssets({ budgetUsd: assetSettings.budget_usd + 5 })}
+                    theme={theme}
+                    styles={styles}
+                  />
+                </Card>
+              ) : null}
 
               <Card styles={styles}>
                 <View style={styles.rowBetween}>
@@ -608,6 +967,8 @@ export function ProjectScreen({
                 {active ? <Text style={styles.tiny}>Pause the build first to delete the project.</Text> : null}
               </Card>
 
+              <PinsPanel workspaceId={workspaceId} projectKey={key} theme={theme} styles={styles} />
+
               {currentRun && currentRun.log.length > 0 ? (
                 <Card styles={styles}>
                   <Text style={styles.sectionLabel}>Build console</Text>
@@ -622,6 +983,43 @@ export function ProjectScreen({
 
             <View style={styles.col}>
               {answerError ? <ErrorNotice message={answerError} theme={theme} styles={styles} /> : null}
+
+              {facts?.site || facts?.program ? (
+                <Card styles={styles} selected>
+                  <Text style={styles.sectionLabel}>Open what you made</Text>
+                  <View style={styles.wrap}>
+                    {facts.site ? (
+                      <Button
+                        label={previewBusy ? 'Serving…' : 'Preview website'}
+                        icon='Globe'
+                        primary
+                        compact
+                        disabled={previewBusy}
+                        onPress={() => void openPreview()}
+                        theme={theme}
+                        styles={styles}
+                      />
+                    ) : null}
+                    {facts.program ? (
+                      <Button
+                        label={playBusy ? 'Starting…' : 'Play'}
+                        icon='Play'
+                        primary
+                        compact
+                        disabled={playBusy}
+                        onPress={() => void openPlay()}
+                        theme={theme}
+                        styles={styles}
+                      />
+                    ) : null}
+                  </View>
+                  <Text style={styles.tiny}>
+                    {facts.site
+                      ? 'Serves the built website on this computer only (loopback) and opens it.'
+                      : 'Starts the finished game or app in its own window.'}
+                  </Text>
+                </Card>
+              ) : null}
 
               {permissionWhat ? (
                 <Card styles={styles} selected>
@@ -692,7 +1090,15 @@ export function ProjectScreen({
                     <Text style={[styles.body, { fontWeight: '700', flex: 1 }]}>Ready</Text>
                   </View>
                   <Text style={styles.muted}>Try it out, then ask below for any changes.</Text>
-                  <Button label='Open folder' icon='FolderOpen' compact onPress={() => void runManage('open-folder')} theme={theme} styles={styles} />
+                  <View style={styles.wrap}>
+                    {facts?.site ? (
+                      <Button label={previewBusy ? 'Serving…' : 'Preview website'} icon='Globe' primary compact disabled={previewBusy} onPress={() => void openPreview()} theme={theme} styles={styles} />
+                    ) : null}
+                    {facts?.program ? (
+                      <Button label={playBusy ? 'Starting…' : 'Play'} icon='Play' primary compact disabled={playBusy} onPress={() => void openPlay()} theme={theme} styles={styles} />
+                    ) : null}
+                    <Button label='Open folder' icon='FolderOpen' compact onPress={() => void runManage('open-folder')} theme={theme} styles={styles} />
+                  </View>
                 </Card>
               ) : null}
 
@@ -700,8 +1106,36 @@ export function ProjectScreen({
                 <Text style={styles.sectionLabel}>Ask for a change</Text>
                 {active ? (
                   <View style={styles.col}>
-                    <Text style={styles.muted}>The build is working. Pause it before sending a change; Continue picks up where it stopped.</Text>
-                    <Button label='Pause build' icon='Pause' onPress={() => void stopCurrent()} theme={theme} styles={styles} />
+                    <Text style={styles.muted}>The build is working. Add a note and the builder gets it at its next step; Pause stops the current step so Continue can pick up where it stopped.</Text>
+                    <Field
+                      value={noteText}
+                      onChangeText={setNoteText}
+                      placeholder='Add a note while it works, e.g. make the header blue'
+                      multiline
+                      theme={theme}
+                      styles={styles}
+                    />
+                    <PicturePicker
+                      pictures={messagePictures}
+                      onChange={setMessagePictures}
+                      placeholder='Or attach a picture path'
+                      theme={theme}
+                      styles={styles}
+                      disabled={noteBusy}
+                    />
+                    <View style={styles.wrap}>
+                      <Button label='Pause build' icon='Pause' onPress={() => void stopCurrent()} theme={theme} styles={styles} />
+                      <Button
+                        label={noteBusy ? 'Sending note…' : 'Send note'}
+                        icon='Send'
+                        primary
+                        compact
+                        disabled={noteBusy || !noteText.trim()}
+                        onPress={() => void sendNote()}
+                        theme={theme}
+                        styles={styles}
+                      />
+                    </View>
                   </View>
                 ) : (
                   <View style={styles.col}>
@@ -712,6 +1146,14 @@ export function ProjectScreen({
                       multiline
                       theme={theme}
                       styles={styles}
+                    />
+                    <PicturePicker
+                      pictures={messagePictures}
+                      onChange={setMessagePictures}
+                      placeholder='Or attach a picture path'
+                      theme={theme}
+                      styles={styles}
+                      disabled={continueBusy}
                     />
                     <View style={styles.rowBetween}>
                       <Segmented

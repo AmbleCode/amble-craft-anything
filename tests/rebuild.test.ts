@@ -254,6 +254,83 @@ describe('RebuildManager', () => {
     ).rejects.toThrow('Choose the full path to your project folder.');
   });
 
+  it('passes --picture for references and attachments and existing mode for a picked folder', async () => {
+    const own = path.join(workspace, 'MyOwn');
+    await mkdir(own, { recursive: true });
+    const picture = path.join(workspace, 'shot.png');
+    await writeFile(picture, 'png');
+    await manager.start({
+      workspaceId: 'w1',
+      directory: workspace,
+      input: {
+        kind: 'project',
+        target: own,
+        request: 'Build beside my files',
+        mode: 'clean-room',
+        existing: 'start-from',
+        pictures: [picture],
+      },
+      host: fakeHost(),
+    });
+    const args = (spawned.calls[0] as [string, string[]])[1];
+    expect(args).toEqual([
+      '--clean-room',
+      'rebuild',
+      '-',
+      'Build beside my files',
+      '--project-folder',
+      own,
+      '--existing',
+      'start-from',
+      '--backend',
+      'Amble agent',
+      '--picture',
+      path.resolve(picture),
+    ]);
+
+    const folder = path.join(workspace, 'craft-anything', 'Site');
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, 'craft.json'), '{}');
+    await manager.start({
+      workspaceId: 'w1',
+      directory: workspace,
+      input: {
+        kind: 'follow-up',
+        target: folder,
+        request: 'Make it blue',
+        mode: 'clean-room',
+        projectFolder: folder,
+        resume: false,
+        pictures: [picture],
+      },
+      host: fakeHost(),
+    });
+    const follow = (spawned.calls[1] as [string, string[]])[1];
+    expect(follow).toEqual([
+      '--clean-room',
+      'rebuild',
+      '-',
+      'Make it blue',
+      '--continue-in',
+      folder,
+      '--backend',
+      'Amble agent',
+      '--picture',
+      path.resolve(picture),
+    ]);
+
+    const game = path.join(workspace, 'Game.exe');
+    await writeFile(game, 'game');
+    await manager.start({
+      workspaceId: 'w1',
+      directory: workspace,
+      input: { kind: 'game', target: game, request: 'Make a game', mode: 'clean-room', generateAssets: true },
+      host: fakeHost(),
+    });
+    const gameArgs = (spawned.calls[2] as [string, string[]])[1];
+    expect(gameArgs).toContain('--generate-assets');
+  });
+
   it('asks for the panel when the sibling CLI is missing', async () => {
     await rm(sibling);
     await expect(

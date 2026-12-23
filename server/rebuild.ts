@@ -23,6 +23,9 @@ export interface RebuildInput {
   mode: CraftMode;
   projectFolder?: string;
   resume?: boolean;
+  pictures?: string[];
+  existing?: 'edit' | 'start-from';
+  generateAssets?: boolean;
 }
 
 export interface RebuildStartOptions {
@@ -157,7 +160,18 @@ export class RebuildManager {
         const hasProject = await stat(path.join(targetArg, 'craft.json')).then((info) => info.isFile()).catch(() => false);
         args = hasProject
           ? [modeFlag, 'rebuild', '-', request, '--continue-in', targetArg, '--backend', 'Amble agent']
-          : [modeFlag, 'rebuild', '-', request, '--project-folder', targetArg, '--existing', 'edit', '--backend', 'Amble agent'];
+          : [
+              modeFlag,
+              'rebuild',
+              '-',
+              request,
+              '--project-folder',
+              targetArg,
+              '--existing',
+              options.input.existing === 'start-from' ? 'start-from' : 'edit',
+              '--backend',
+              'Amble agent',
+            ];
       } else {
         if (options.input.kind === 'app' || options.input.kind === 'game') {
           try {
@@ -176,6 +190,15 @@ export class RebuildManager {
           '--backend',
           'Amble agent',
         ];
+      }
+    }
+    if (options.input.kind === 'game' && !options.input.projectFolder && options.input.generateAssets === true) {
+      args.push('--generate-assets');
+    }
+    if (options.input.pictures && options.input.pictures.length > 0) {
+      for (const picture of options.input.pictures) {
+        if (!picture.trim()) continue;
+        args.push('--picture', path.resolve(picture));
       }
     }
     const agent = await readAgent(this.root);

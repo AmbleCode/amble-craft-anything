@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +26,34 @@ import {
   craftStartMake,
   craftStopMake,
   craftWorkbench,
+  craftAddNote,
+  craftAddReferences,
+  craftBuildBudget,
+  craftCommandLimit,
+  craftEnginesInstall,
+  craftEnginesList,
+  craftEnginesOpenApp,
+  craftGameExport,
+  craftGameExtract,
+  craftGameList,
+  craftGameScan,
+  craftPinCreate,
+  craftPinDelete,
+  craftPinEstimate,
+  craftPinOpen,
+  craftPinRename,
+  craftPinsList,
+  craftPinStop,
+  craftPlay,
+  craftPluginsAdd,
+  craftPluginsList,
+  craftPluginsRefresh,
+  craftPluginsRemove,
+  craftPreview,
+  craftProjectAssets,
+  craftProjectFacts,
+  craftSettingsGet,
+  craftSettingsSet,
   WORKBENCH_VIEWS,
 } from '../shared/actions';
 import { CRAFT_ANYTHING_VERSION, cliFileName } from '../shared/release';
@@ -403,6 +431,296 @@ describe('native panel RPCs', () => {
     await expect(
       handlers.get('craft.make.stop')!({ workspaceId: 'w1', runId: 'missing' }, hostFor(workspace)),
     ).rejects.toThrow('That build is no longer running.');
+    cleanup();
+  });
+
+  it('validates new native contracts: confirm, permission, modes and pictures', () => {
+    expect(craftEnginesInstall.input.safeParse({ engine: 'ghidra' }).success).toBe(false);
+    expect(craftEnginesInstall.input.safeParse({ engine: 'ghidra', confirm: true }).success).toBe(true);
+    expect(craftGameExport.input.safeParse({ workspaceId: 'w1', archive: 'C:/a.pak', kind: 'unreal_pak', item: {} }).success).toBe(false);
+    expect(craftGameExport.input.safeParse({ workspaceId: 'w1', archive: 'C:/a.pak', kind: 'unreal_pak', item: {}, permission: true }).success).toBe(true);
+    expect(craftGameExtract.input.safeParse({ workspaceId: 'w1', archive: 'C:/a.pak', file: 'a', permission: false }).success).toBe(false);
+    expect(craftPinDelete.input.safeParse({ workspaceId: 'w1', project: 'Site', pin: 1 }).success).toBe(false);
+    expect(craftPinDelete.input.safeParse({ workspaceId: 'w1', project: 'Site', pin: 1, confirm: true }).success).toBe(true);
+    expect(craftPinCreate.input.safeParse({ workspaceId: 'w1', project: 'Site', mode: 'live' }).success).toBe(false);
+    expect(craftStartMake.input.safeParse({ workspaceId: 'w1', kind: 'game', request: 'x', pictures: [{ name: 'a.png' }] }).success).toBe(false);
+    expect(craftStartMake.input.safeParse({ workspaceId: 'w1', kind: 'game', request: 'x', pictures: [{ name: 'a.png', data: 'AAAA' }] }).success).toBe(true);
+    expect(craftAddReferences.input.safeParse({ workspaceId: 'w1', project: 'Site', pictures: [] }).success).toBe(false);
+    expect(craftSettingsSet.input.safeParse({ key: 'Bad Key', value: true }).success).toBe(false);
+    expect(craftSettingsSet.input.safeParse({ key: 'build.good_enough', value: 90 }).success).toBe(true);
+  });
+
+  it('reads and changes settings, installs engines and manages plugins as the person', async () => {
+    await installFakeCli();
+    const { handlers, cleanup } = setup();
+    mock().respondWith((call) => {
+      const tool = call.args[0];
+      if (tool === 'settings-show') return JSON.stringify({ result: { path: '/cfg/config.toml', settings: { auto_mode: false, deep_mode: true } } });
+      if (tool === 'settings-set') return JSON.stringify({ result: { set: 'auto_mode', path: '/cfg/config.toml' } });
+      if (tool === 'engines-list') return JSON.stringify({ result: { engines: [], game_engines: [], deep_mode: { enabled: true } } });
+      if (tool === 'engines-install') return JSON.stringify({ result: { installed: 'ghidra', path: '/engines/ghidra' } });
+      if (tool === 'engines-app-open') return JSON.stringify({ result: { opened: '/apps/Unity Hub.exe' } });
+      if (tool === 'plugins-add') return JSON.stringify({ result: { added: 'demo' } });
+      if (tool === 'plugins-refresh') return JSON.stringify({ result: { refreshed: [] } });
+      if (tool === 'plugins-remove') return JSON.stringify({ result: { removed: 'demo' } });
+      if (tool === 'plugins-list') return JSON.stringify({ result: { plugins: [] } });
+      return JSON.stringify({ result: {} });
+    });
+    const settings = await handlers.get('craft.settings.get')!({}, {});
+    expect(settings).toEqual({ path: '/cfg/config.toml', settings: { auto_mode: false, deep_mode: true } });
+    const calls = mock().calls;
+    const byTool = (tool: string) => calls.find((call) => call.args[0] === tool)!;
+    expect(byTool('settings-show').args).toEqual(['settings-show', '--json', '{}']);
+    expect((byTool('settings-show').options.env as Record<string, string>).CRAFT_ANYTHING_CONFIG_DIR).toBe(
+      path.join(home, 'plugin-data', 'craft-anything', 'config'),
+    );
+    const set = await handlers.get('craft.settings.set')!({ key: 'auto_mode', value: true }, {});
+    expect(set).toEqual({ result: { set: 'auto_mode', path: '/cfg/config.toml' } });
+    expect(JSON.parse(byTool('settings-set').args[2])).toEqual({ key: 'auto_mode', value: true });
+    await handlers.get('craft.engines.install')!({ engine: 'ghidra', confirm: true }, {});
+    expect(byTool('engines-install').args).toEqual(['engines-install', '--json', JSON.stringify({ engine: 'ghidra' }), '--allow-run']);
+    await handlers.get('craft.engines.open-app')!({ app: 'unity_hub' }, {});
+    expect(byTool('engines-app-open').args).toEqual(['engines-app-open', '--json', JSON.stringify({ app: 'unity_hub' }), '--allow-run']);
+    const eng = await handlers.get('craft.engines.list')!({}, {});
+    expect(eng.result.deep_mode.enabled).toBe(true);
+    await handlers.get('craft.plugins.add')!({ id: 'demo', command: 'npx', args: ['-y', 'demo'] }, {});
+    expect(JSON.parse(byTool('plugins-add').args[2])).toEqual({ id: 'demo', command: 'npx', args: ['-y', 'demo'] });
+    expect(byTool('plugins-add').args.includes('--allow-run')).toBe(false);
+    await handlers.get('craft.plugins.refresh')!({ id: 'demo', confirm: true }, {});
+    expect(byTool('plugins-refresh').args).toEqual(['plugins-refresh', '--json', JSON.stringify({ id: 'demo' }), '--allow-run']);
+    await handlers.get('craft.plugins.remove')!({ id: 'demo' }, {});
+    expect(JSON.parse(byTool('plugins-remove').args[2])).toEqual({ id: 'demo' });
+    cleanup();
+  });
+
+  it('reads and changes project build limits and generated assets', async () => {
+    await installFakeCli();
+    const folder = path.join(workspace, 'craft-anything', 'Site');
+    await mkdir(folder, { recursive: true });
+    const { handlers, cleanup } = setup();
+    mock().respondWith((call) => {
+      const tool = call.args[0];
+      if (tool === 'project-build-budget') return JSON.stringify({ result: { budget_usd: 5, api_billed_usd: 1.25, usage_unreadable: false } });
+      if (tool === 'project-command-limit') return JSON.stringify({ result: { minutes: 30, settings_minutes: 120, in_effect_minutes: 30 } });
+      if (tool === 'project-assets-allow') return JSON.stringify({ result: { generate_assets: true } });
+      if (tool === 'project-assets-budget') return JSON.stringify({ result: { budget_usd: 10, spent_usd: 2.5 } });
+      return JSON.stringify({ result: {} });
+    });
+    const budget = await handlers.get('craft.build-budget')!({ workspaceId: 'w1', project: 'Site' }, hostFor(workspace));
+    expect(budget.result.budget_usd).toBe(5);
+    const calls = mock().calls;
+    const byTool = (tool: string) => calls.filter((call) => call.args[0] === tool).pop()!;
+    expect(byTool('project-build-budget').args).toEqual(['project-build-budget', '--json', JSON.stringify({ project: folder })]);
+    await handlers.get('craft.build-budget')!({ workspaceId: 'w1', project: 'Site', noLimit: true }, hostFor(workspace));
+    expect(JSON.parse(byTool('project-build-budget').args[2])).toEqual({ project: folder, no_limit: true });
+    await handlers.get('craft.command-limit')!({ workspaceId: 'w1', project: 'Site', minutes: 30 }, hostFor(workspace));
+    expect(JSON.parse(byTool('project-command-limit').args[2])).toEqual({ project: folder, minutes: 30 });
+    await handlers.get('craft.command-limit')!({ workspaceId: 'w1', project: 'Site', fromSettings: true }, hostFor(workspace));
+    expect(JSON.parse(byTool('project-command-limit').args[2])).toEqual({ project: folder, from_settings: true });
+    const assets = await handlers.get('craft.project-assets')!({ workspaceId: 'w1', project: 'Site', allow: true, budgetUsd: 10 }, hostFor(workspace));
+    expect(assets.result).toEqual({ generate_assets: true, budget_usd: 10, spent_usd: 2.5 });
+    expect(JSON.parse(byTool('project-assets-allow').args[2])).toEqual({ project: folder, allow: true });
+    expect(JSON.parse(byTool('project-assets-budget').args[2])).toEqual({ project: folder, budget_usd: 10 });
+    cleanup();
+  });
+
+  it('creates, lists, serves, stops, renames and removes pinned builds', async () => {
+    await installFakeCli();
+    const folder = path.join(workspace, 'craft-anything', 'Site');
+    const pinFolder = path.join(folder, 'pinned', '1');
+    await mkdir(path.join(pinFolder, 'app'), { recursive: true });
+    await writeFile(path.join(pinFolder, 'app', 'index.html'), 'pinned website');
+    const { handlers, cleanup } = setup();
+    const pinRow = {
+      project: folder,
+      project_name: 'Site',
+      pin: { version: 3, id: 1, name: 'Site pin', mode: 'frozen', created_ms: 1, bytes: 123, site: true },
+      folder: pinFolder,
+      running: false,
+      url: null,
+      pids: [],
+    };
+    mock().respondWith((call) => {
+      const tool = call.args[0];
+      if (tool === 'project-pins-list') return JSON.stringify({ result: { count: 1, copied_bytes: 123, pins: [pinRow] } });
+      if (tool === 'project-pin-create') return JSON.stringify({ result: { pin: { id: 2, name: 'New pin', mode: 'frozen' }, folder: path.join(folder, 'pinned', '2') } });
+      if (tool === 'project-pin-stop') return JSON.stringify({ result: { pin: 1, stopped: 1 } });
+      if (tool === 'project-pin-rename') return JSON.stringify({ result: { pin: { ...pinRow.pin, name: 'Keeper' } } });
+      if (tool === 'project-pin-delete') return JSON.stringify({ result: { removed: 1 } });
+      return JSON.stringify({ result: {} });
+    });
+    await handlers.get('craft.pin.create')!({ workspaceId: 'w1', project: 'Site', mode: 'light', name: 'Keep' }, hostFor(workspace));
+    const calls = mock().calls;
+    const byTool = (tool: string) => calls.filter((call) => call.args[0] === tool).pop()!;
+    expect(JSON.parse(byTool('project-pin-create').args[2])).toEqual({ project: folder, mode: 'light', name: 'Keep' });
+    expect(byTool('project-pin-create').args.includes('--allow-run')).toBe(false);
+    await handlers.get('craft.pin.estimate')!({ workspaceId: 'w1', project: 'Site' }, hostFor(workspace));
+    expect(JSON.parse(byTool('project-pin-create').args[2])).toEqual({ project: folder, estimate: true });
+    const listed = await handlers.get('craft.pins.list')!({ workspaceId: 'w1', project: 'Site' }, hostFor(workspace));
+    expect(listed.result.pins[0].running).toBe(false);
+    const opened = await handlers.get('craft.pin.open')!({ workspaceId: 'w1', project: 'Site', pin: 1 }, hostFor(workspace));
+    expect(opened.result.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+    expect(await (await fetch(opened.result.url)).text()).toBe('pinned website');
+    const again = await handlers.get('craft.pins.list')!({ workspaceId: 'w1', project: 'Site' }, hostFor(workspace));
+    expect(again.result.pins[0].running).toBe(true);
+    await expect(
+      handlers.get('craft.pin.delete')!({ workspaceId: 'w1', project: 'Site', pin: 1, confirm: true }, hostFor(workspace)),
+    ).rejects.toThrow(/is open/);
+    const stopped = await handlers.get('craft.pin.stop')!({ workspaceId: 'w1', project: 'Site', pin: 1 }, hostFor(workspace));
+    expect(stopped.result.stopped).toBe(1);
+    await handlers.get('craft.pin.rename')!({ workspaceId: 'w1', project: 'Site', pin: 1, name: 'Keeper' }, hostFor(workspace));
+    expect(JSON.parse(byTool('project-pin-rename').args[2])).toEqual({ project: folder, pin: 1, name: 'Keeper' });
+    await handlers.get('craft.pin.delete')!({ workspaceId: 'w1', project: 'Site', pin: 1, confirm: true }, hostFor(workspace));
+    expect(JSON.parse(byTool('project-pin-delete').args[2])).toEqual({ project: folder, pin: 1, confirm: true });
+    cleanup();
+  });
+
+  it('plays a built project and remembers it is already running', async () => {
+    await installFakeCli();
+    const folder = path.join(workspace, 'craft-anything', 'Game');
+    await mkdir(folder, { recursive: true });
+    const { handlers, cleanup } = setup();
+    mock().respondWith(() => JSON.stringify({ result: { started: 'C:/Games/Game.exe', pid: process.pid } }));
+    const first = await handlers.get('craft.play')!({ workspaceId: 'w1', project: 'Game' }, hostFor(workspace));
+    expect(first.result.started).toBe('C:/Games/Game.exe');
+    const playCall = mock().calls.find((call) => call.args[0] === 'project-play')!;
+    expect(playCall.args).toEqual(['project-play', '--json', JSON.stringify({ project: folder }), '--allow-run']);
+    const second = await handlers.get('craft.play')!({ workspaceId: 'w1', project: 'Game' }, hostFor(workspace));
+    expect(second.result.already_running).toBe(true);
+    expect(mock().calls.filter((call) => call.args[0] === 'project-play')).toHaveLength(1);
+    cleanup();
+  });
+
+  it('serves a built site, reports project facts, adds reference pictures and queues notes', async () => {
+    await installFakeCli();
+    const folder = path.join(workspace, 'craft-anything', 'Site');
+    await mkdir(path.join(folder, 'app', 'dist'), { recursive: true });
+    await mkdir(path.join(folder, 'reference'), { recursive: true });
+    await writeFile(path.join(folder, 'app', 'dist', 'index.html'), '<h1>Built site</h1>');
+    await writeFile(path.join(folder, 'craft.json'), JSON.stringify({ app_in_root: false }));
+    const firstPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    await writeFile(path.join(folder, 'reference', 'picture-1.png'), firstPng);
+    const { handlers, cleanup } = setup();
+    const facts = await handlers.get('craft.project.facts')!({ workspaceId: 'w1', project: 'Site' }, hostFor(workspace));
+    expect(facts).toEqual({ site: true, program: false, references: 1, attachments: 0 });
+    const preview = await handlers.get('craft.preview')!({ workspaceId: 'w1', project: 'Site' }, hostFor(workspace));
+    expect(preview.site).toBe(path.join(folder, 'app', 'dist'));
+    expect(await (await fetch(preview.url)).text()).toContain('Built site');
+    expect(await (await fetch(preview.url + 'some/route')).text()).toContain('Built site');
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 1]).toString('base64');
+    const added = await handlers.get('craft.references.add')!(
+      { workspaceId: 'w1', project: 'Site', pictures: [{ name: 'shot.png', data: png }] },
+      hostFor(workspace),
+    );
+    expect(added.result.added).toBe(1);
+    expect(added.result.total).toBe(2);
+    expect(await readFile(path.join(folder, 'reference', 'picture-2.png'))).toEqual(Buffer.from(png, 'base64'));
+    await expect(
+      handlers.get('craft.references.add')!(
+        { workspaceId: 'w1', project: 'Site', pictures: [{ name: 'bad.png', data: 'not-base64!!' }] },
+        hostFor(workspace),
+      ),
+    ).rejects.toThrow(/valid base64|not a PNG|picture/i);
+    const note = await handlers.get('craft.note.add')!(
+      { workspaceId: 'w1', project: 'Site', text: 'Make the header blue', pictures: [{ name: 'shot.png', data: png }] },
+      hostFor(workspace),
+    );
+    expect(note.result.queued).toBe(true);
+    expect(await readFile(path.join(folder, 'attachments', 'picture-1.png'))).toEqual(Buffer.from(png, 'base64'));
+    const files = await readdir(path.join(folder, 'inbox', 'amble-notes'));
+    expect(files).toHaveLength(1);
+    const saved = JSON.parse(await readFile(path.join(folder, 'inbox', 'amble-notes', files[0]), 'utf8'));
+    expect(saved.text).toContain('Make the header blue');
+    expect(saved.text).toContain('Attached pictures: attachments/picture-1.png');
+    expect(saved.shown).toContain('(1 picture attached)');
+    expect(saved.pictures[0]).toBe(path.join(folder, 'attachments', 'picture-1.png'));
+    const empty = path.join(workspace, 'craft-anything', 'Empty');
+    await mkdir(path.join(empty, 'app'), { recursive: true });
+    await writeFile(path.join(empty, 'craft.json'), JSON.stringify({ app_in_root: false }));
+    await expect(
+      handlers.get('craft.preview')!({ workspaceId: 'w1', project: 'Empty' }, hostFor(workspace)),
+    ).rejects.toThrow(/no built website/);
+    cleanup();
+  });
+
+  it('gates game files behind Deep mode and exports or extracts only inside the workspace', async () => {
+    await installFakeCli();
+    const { handlers, cleanup } = setup();
+    const folder = path.join(workspace, 'Games', 'Demo');
+    await mkdir(folder, { recursive: true });
+    const archive = path.join(folder, 'Content', 'Paks', 'Demo.pak');
+    mock().respondWith((call) => {
+      if (call.args[0] === 'settings-show') return JSON.stringify({ result: { path: '', settings: { deep_mode: false } } });
+      return JSON.stringify({ result: {} });
+    });
+    await expect(
+      handlers.get('craft.game.scan')!({ workspaceId: 'w1', folder }, hostFor(workspace)),
+    ).rejects.toThrow(/Deep mode is off/);
+    expect(mock().calls.map((call) => call.args[0])).toEqual(['settings-show']);
+    mock().reset();
+    mock().respondWith((call) => {
+      const tool = call.args[0];
+      if (tool === 'settings-show') return JSON.stringify({ result: { path: '', settings: { deep_mode: true } } });
+      if (tool === 'game-archives-list') {
+        return JSON.stringify({ result: { folder, archives: [{ path: archive, kind: 'unreal_pak', size: 2048 }] } });
+      }
+      if (tool === 'core-target-triage') return JSON.stringify({ result: { game: { engine: 'Unreal', files: 3, bytes: 2048 } } });
+      if (tool === 'game-pak-list') {
+        return JSON.stringify({ result: { file_count: 2, matching: 1, files: [{ path: 'Game/Content/Art/Hero.uasset', size: 10 }] } });
+      }
+      if (tool === 'game-unreal-texture-export') return JSON.stringify({ result: { output: 'saved.png', saved_as: 'png' } });
+      if (tool === 'game-pak-extract') {
+        return JSON.stringify({ result: { output: path.join(workspace, 'extracts'), taken: 2, left: 0 } });
+      }
+      return JSON.stringify({ result: {} });
+    });
+    const scan = await handlers.get('craft.game.scan')!({ workspaceId: 'w1', folder }, hostFor(workspace));
+    expect(scan.result.archives).toHaveLength(1);
+    expect(scan.result.profile.game.engine).toBe('Unreal');
+    const list = await handlers.get('craft.game.list')!({ workspaceId: 'w1', archive, kind: 'unreal_pak' }, hostFor(workspace));
+    expect(list.result.files[0].path).toContain('Hero.uasset');
+    const params = (tool: string) => JSON.parse(mock().calls.filter((call) => call.args[0] === tool).pop()!.args[2]);
+    expect(params('game-pak-list')).toEqual({ path: archive, filter: '.uasset', limit: 20000 });
+    const exported = await handlers.get('craft.game.export')!(
+      { workspaceId: 'w1', archive, kind: 'unreal_pak', item: { path: 'Game/Content/Art/Hero.uasset' }, permission: true },
+      hostFor(workspace),
+    );
+    expect(exported.result.saved_as).toBe('png');
+    expect(params('game-unreal-texture-export')).toEqual({
+      path: archive,
+      file: 'Game/Content/Art/Hero.uasset',
+      output: path.join(workspace, 'game-files-exports', 'Hero.png'),
+      permission: true,
+    });
+    expect(await readdir(path.join(workspace, 'game-files-exports'))).toEqual([]);
+    await expect(
+      handlers.get('craft.game.export')!(
+        {
+          workspaceId: 'w1',
+          archive,
+          kind: 'unreal_pak',
+          item: { path: 'Game/Content/Art/Hero.uasset' },
+          permission: true,
+          outputFolder: path.resolve(workspace, '..', 'outside'),
+        },
+        hostFor(workspace),
+      ),
+    ).rejects.toThrow(/Save inside this workspace/);
+    await expect(
+      handlers.get('craft.game.export')!(
+        { workspaceId: 'w1', archive, kind: 'unreal_iostore', item: { path: 'x' }, permission: true },
+        hostFor(workspace),
+      ),
+    ).rejects.toThrow(/IoStore/);
+    await handlers.get('craft.game.extract')!(
+      { workspaceId: 'w1', archive, file: 'Game/Content/UI/', permission: true, outputFolder: 'extracts' },
+      hostFor(workspace),
+    );
+    expect(params('game-pak-extract')).toEqual({
+      path: archive,
+      file: 'Game/Content/UI/',
+      output: path.join(workspace, 'extracts'),
+    });
     cleanup();
   });
 });

@@ -343,8 +343,10 @@ export async function callPersonTool(options: {
   params: Record<string, unknown>;
   configDir?: string;
   timeoutMs?: number;
+  allowRun?: boolean;
 }): Promise<unknown> {
   const args = [options.tool.replaceAll('_', '-'), '--json', JSON.stringify(options.params ?? {})];
+  if (options.allowRun === true) args.push('--allow-run');
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.CRAFT_ANYTHING_AGENT;
   if (options.configDir) env.CRAFT_ANYTHING_CONFIG_DIR = options.configDir;
@@ -478,6 +480,7 @@ export async function manageProject(options: {
     configDir: options.configDir,
     tool,
     params,
+    allowRun: options.action === 'open-folder',
   });
 }
 
@@ -495,4 +498,72 @@ export async function selectTarget(options: {
     mode: 'clean-room',
     project,
   });
+}
+
+
+export async function projectBuildBudget(options: {
+  cli: string;
+  configDir?: string;
+  workspaceDirectory: string;
+  project: string;
+  budgetUsd?: number;
+  noLimit?: boolean;
+}): Promise<unknown> {
+  const projectsDir = projectsDirOf(options.workspaceDirectory);
+  const folder = resolveProjectDirectory(projectsDir, options.project, options.workspaceDirectory);
+  const params: Record<string, unknown> = { project: folder };
+  if (options.budgetUsd !== undefined) params.budget_usd = options.budgetUsd;
+  if (options.noLimit === true) params.no_limit = true;
+  if (options.budgetUsd !== undefined && options.noLimit === true) {
+    throw new Error('Give budget_usd or no_limit, not both.');
+  }
+  return callPersonTool({ cli: options.cli, configDir: options.configDir, tool: 'project-build-budget', params });
+}
+
+export async function projectCommandLimit(options: {
+  cli: string;
+  configDir?: string;
+  workspaceDirectory: string;
+  project: string;
+  minutes?: number;
+  fromSettings?: boolean;
+}): Promise<unknown> {
+  const projectsDir = projectsDirOf(options.workspaceDirectory);
+  const folder = resolveProjectDirectory(projectsDir, options.project, options.workspaceDirectory);
+  const params: Record<string, unknown> = { project: folder };
+  if (options.minutes !== undefined) params.minutes = options.minutes;
+  if (options.fromSettings === true) params.from_settings = true;
+  return callPersonTool({ cli: options.cli, configDir: options.configDir, tool: 'project-command-limit', params });
+}
+
+export async function projectAssets(options: {
+  cli: string;
+  configDir?: string;
+  workspaceDirectory: string;
+  project: string;
+  allow?: boolean;
+  budgetUsd?: number;
+}): Promise<{ generate_assets: boolean; budget_usd: number; spent_usd: number }> {
+  const projectsDir = projectsDirOf(options.workspaceDirectory);
+  const folder = resolveProjectDirectory(projectsDir, options.project, options.workspaceDirectory);
+  const base = { cli: options.cli, configDir: options.configDir };
+  let allowRaw: unknown;
+  if (options.allow !== undefined) {
+    allowRaw = await callPersonTool({ ...base, tool: 'project-assets-allow', params: { project: folder, allow: options.allow } });
+  } else {
+    allowRaw = await callPersonTool({ ...base, tool: 'project-assets-allow', params: { project: folder } });
+  }
+  let budgetRaw: unknown;
+  if (options.budgetUsd !== undefined) {
+    budgetRaw = await callPersonTool({ ...base, tool: 'project-assets-budget', params: { project: folder, budget_usd: options.budgetUsd } });
+  } else {
+    budgetRaw = await callPersonTool({ ...base, tool: 'project-assets-budget', params: { project: folder } });
+  }
+  const allowRecord = allowRaw && typeof allowRaw === 'object' ? (allowRaw as Record<string, unknown>) : {};
+  const budgetRecord = budgetRaw && typeof budgetRaw === 'object' ? (budgetRaw as Record<string, unknown>) : {};
+  return {
+    generate_assets: allowRecord.generate_assets === true,
+    budget_usd: typeof budgetRecord.budget_usd === 'number' ? budgetRecord.budget_usd : 0,
+    spent_usd: typeof budgetRecord.spent_usd === 'number' ? budgetRecord.spent_usd : 0,
+  };
 }

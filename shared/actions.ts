@@ -138,6 +138,19 @@ export const craftRunSchema = z
   .strict();
 export type CraftRun = z.infer<typeof craftRunSchema>;
 
+const pictureBytesSchema = z.string().min(1).max(29000000);
+export const pictureInputSchema = z
+  .object({
+    name: z.string().min(1).max(255).optional(),
+    data: pictureBytesSchema.optional(),
+    path: z.string().min(1).max(4096).optional(),
+  })
+  .strict()
+  .refine((value) => (value.data === undefined) !== (value.path === undefined), {
+    message: 'Give either a picture path or its bytes.',
+  });
+export type PictureInput = z.infer<typeof pictureInputSchema>;
+
 /** Projects under this workspace's craft-anything folder plus this session's build jobs. */
 export const craftProjects = defineRpc({
   name: 'craft.projects',
@@ -217,6 +230,9 @@ export const craftStartMake = defineRpc({
       target: z.string().max(4096).optional(),
       request: z.string().min(1).max(8000),
       mode: z.enum(CRAFT_MODES).default('clean-room'),
+      existing: z.enum(['edit', 'start-from']).optional(),
+      pictures: z.array(pictureInputSchema).max(8).optional(),
+      generateAssets: z.boolean().optional(),
     })
     .strict(),
   output: z.object({ run: craftRunSchema }),
@@ -239,6 +255,7 @@ export const craftContinueProject = defineRpc({
       request: z.string().max(8000).optional(),
       resume: z.boolean().default(false),
       mode: z.enum(CRAFT_MODES).default('clean-room'),
+      pictures: z.array(pictureInputSchema).max(8).optional(),
     })
     .strict()
     .refine((value) => value.resume || Boolean(value.request?.trim()), {
@@ -425,4 +442,221 @@ export const runCraftAnythingTool = defineRpc({
     description:
       'Call one inspection engine tool against the shared Craft Anything project for this workspace. params is the tool JSON input. The default mode follows the project (Clean room, where tools that look inside a target are refused); pass mode deep only for software the person owns or may examine. The result is saved to the same project the panel displays.',
   },
+});
+
+
+const settingValueSchema: z.ZodType<unknown> = z.lazy(() =>
+  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(settingValueSchema), z.record(z.string(), settingValueSchema)]),
+);
+const projectRef = z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512) }).strict();
+
+/** What the project folder holds right now, read by the add-on server. */
+export const projectFactsSchema = z
+  .object({
+    site: z.boolean(),
+    program: z.boolean(),
+    references: z.number().int().nonnegative(),
+    attachments: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ProjectFacts = z.infer<typeof projectFactsSchema>;
+export const craftProjectFacts = defineRpc({
+  name: 'craft.project.facts',
+  input: projectRef,
+  output: projectFactsSchema,
+});
+
+/** Serve a built website from the project on loopback. */
+export const craftPreview = defineRpc({
+  name: 'craft.preview',
+  input: projectRef,
+  output: z.object({ url: z.string().min(1), site: z.string().min(1) }).strict(),
+});
+
+/** Start the finished game or app with project_play (explicit click = consent). */
+export const craftPlay = defineRpc({
+  name: 'craft.play',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), another: z.boolean().optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+
+export const PIN_MODES = ['frozen', 'light'] as const;
+export type PinModeChoice = (typeof PIN_MODES)[number];
+
+export const craftPinsList = defineRpc({
+  name: 'craft.pins.list',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512).optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftPinEstimate = defineRpc({
+  name: 'craft.pin.estimate',
+  input: projectRef,
+  output: z.object({ result: z.unknown() }),
+});
+export const craftPinCreate = defineRpc({
+  name: 'craft.pin.create',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), mode: z.enum(PIN_MODES).optional(), name: z.string().max(200).optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+const pinRef = z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), pin: z.number().int().nonnegative() }).strict();
+export const craftPinOpen = defineRpc({
+  name: 'craft.pin.open',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), pin: z.number().int().nonnegative(), another: z.boolean().optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftPinStop = defineRpc({
+  name: 'craft.pin.stop',
+  input: pinRef,
+  output: z.object({ result: z.unknown() }),
+});
+export const craftPinRename = defineRpc({
+  name: 'craft.pin.rename',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), pin: z.number().int().nonnegative(), name: z.string().min(1).max(200) }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftPinDelete = defineRpc({
+  name: 'craft.pin.delete',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), pin: z.number().int().nonnegative(), confirm: z.literal(true) }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Copy pictures of the original into the project's reference folder. */
+export const craftAddReferences = defineRpc({
+  name: 'craft.references.add',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), pictures: z.array(pictureInputSchema).min(1).max(8) }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Add a note for a running build; the builder gets it at its next step. */
+export const craftAddNote = defineRpc({
+  name: 'craft.note.add',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), text: z.string().min(1).max(8000), pictures: z.array(pictureInputSchema).max(8).optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Read or change the add-on's settings (settings_show / settings_set as the person). */
+export const craftSettingsGet = defineRpc({
+  name: 'craft.settings.get',
+  input: z.object({}).strict(),
+  output: z.object({ path: z.string(), settings: z.unknown() }),
+});
+export const craftSettingsSet = defineRpc({
+  name: 'craft.settings.set',
+  input: z.object({ key: z.string().regex(/^[a-z][a-z0-9_.]{0,80}$/), value: settingValueSchema }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Engines and Ghidra setup (engines_list / engines_install / engines_app_open). */
+export const craftEnginesList = defineRpc({
+  name: 'craft.engines.list',
+  input: z.object({}).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftEnginesInstall = defineRpc({
+  name: 'craft.engines.install',
+  input: z.object({ engine: z.string().regex(/^[a-z][a-z0-9_-]{0,40}$/), confirm: z.literal(true) }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftEnginesOpenApp = defineRpc({
+  name: 'craft.engines.open-app',
+  input: z.object({ app: z.enum(['unity_hub', 'epic_launcher']) }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftEnginesStopAnalysis = defineRpc({
+  name: 'craft.engines.stop-analysis',
+  input: projectRef,
+  output: z.object({ result: z.unknown() }),
+});
+
+/** External MCP plugins managed through plugins_* tools. */
+export const craftPluginsList = defineRpc({
+  name: 'craft.plugins.list',
+  input: z.object({}).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftPluginsAdd = defineRpc({
+  name: 'craft.plugins.add',
+  input: z
+    .object({
+      id: z.string().regex(/^[a-z0-9_]{1,48}$/),
+      name: z.string().max(120).optional(),
+      command: z.string().max(2048).optional(),
+      args: z.array(z.string().max(1000)).max(64).optional(),
+      url: z.string().max(2048).optional(),
+      replace: z.boolean().optional(),
+    })
+    .strict()
+    .refine((value) => Boolean(value.command?.trim()) !== Boolean(value.url?.trim()), {
+      message: 'Give a command or a URL, not both.',
+    }),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftPluginsRemove = defineRpc({
+  name: 'craft.plugins.remove',
+  input: z.object({ id: z.string().min(1).max(64) }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftPluginsRefresh = defineRpc({
+  name: 'craft.plugins.refresh',
+  input: z.object({ id: z.string().min(1).max(64).optional(), confirm: z.literal(true) }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Per-project build limits and generated assets. */
+export const craftBuildBudget = defineRpc({
+  name: 'craft.build-budget',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), budgetUsd: z.number().min(0).max(10000).optional(), noLimit: z.boolean().optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftCommandLimit = defineRpc({
+  name: 'craft.command-limit',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), minutes: z.number().int().min(1).max(480).optional(), fromSettings: z.boolean().optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftProjectAssets = defineRpc({
+  name: 'craft.project-assets',
+  input: z.object({ workspaceId: z.string().min(1), project: z.string().min(1).max(512), allow: z.boolean().optional(), budgetUsd: z.number().min(0).max(10000).optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Game-file inspection and extraction through the game_* engine tools. */
+export const GAME_ARCHIVE_KINDS = ['unreal_pak', 'unreal_iostore', 'unity_assets', 'unity_bundle'] as const;
+export type GameArchiveKind = (typeof GAME_ARCHIVE_KINDS)[number];
+export const craftGameScan = defineRpc({
+  name: 'craft.game.scan',
+  input: z.object({ workspaceId: z.string().min(1), folder: z.string().min(1).max(4096) }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftGameList = defineRpc({
+  name: 'craft.game.list',
+  input: z.object({ workspaceId: z.string().min(1), archive: z.string().min(1).max(4096), kind: z.enum(GAME_ARCHIVE_KINDS), filter: z.string().max(512).optional() }).strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftGameExport = defineRpc({
+  name: 'craft.game.export',
+  input: z
+    .object({
+      workspaceId: z.string().min(1),
+      archive: z.string().min(1).max(4096),
+      kind: z.enum(GAME_ARCHIVE_KINDS),
+      item: z.record(z.string(), z.unknown()),
+      permission: z.literal(true),
+      outputFolder: z.string().min(1).max(4096).optional(),
+    })
+    .strict(),
+  output: z.object({ result: z.unknown() }),
+});
+export const craftGameExtract = defineRpc({
+  name: 'craft.game.extract',
+  input: z
+    .object({
+      workspaceId: z.string().min(1),
+      archive: z.string().min(1).max(4096),
+      file: z.string().min(1).max(4096),
+      permission: z.literal(true),
+      outputFolder: z.string().min(1).max(4096).optional(),
+      limit: z.number().int().min(1).max(5000).optional(),
+    })
+    .strict(),
+  output: z.object({ result: z.unknown() }),
 });
