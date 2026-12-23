@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { CraftMode, InspectView, SavedGroup, WorkbenchView } from '../shared/actions';
@@ -220,10 +220,20 @@ export function projectKey(projectsDir: string, folder: string): string | null {
 }
 
 /** Resolves a caller-supplied project key inside <workspace>/craft-anything, refusing traversal. */
-export function resolveProjectDirectory(projectsDir: string, key: string): string {
+export function resolveProjectDirectory(projectsDir: string, key: string, workspaceDirectory?: string): string {
   const trimmed = key.trim();
-  if (!trimmed || trimmed.includes(':')) throw new Error('That project name is not valid.');
-  if (path.isAbsolute(trimmed)) throw new Error('That project name is not valid.');
+  if (!trimmed) throw new Error('That project name is not valid.');
+  if (path.isAbsolute(trimmed)) {
+    if (!workspaceDirectory) throw new Error('That project name is not valid.');
+    const workspace = path.resolve(workspaceDirectory);
+    const resolved = path.resolve(trimmed);
+    const rel = path.relative(workspace, resolved);
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+      throw new Error('That project folder is outside this workspace.');
+    }
+    return resolved;
+  }
+  if (trimmed.includes(':')) throw new Error('That project name is not valid.');
   const normalized = path.normalize(trimmed);
   if (normalized === '..' || normalized.startsWith('..' + path.sep)) throw new Error('That project name is not valid.');
   const resolved = path.resolve(projectsDir, normalized);
@@ -236,6 +246,39 @@ export function resolveProjectDirectory(projectsDir: string, key: string): strin
 
 function projectsDirOf(workspaceDirectory: string): string {
   return path.join(workspaceDirectory, BUILD_PROJECTS_FOLDER);
+}
+
+async function workspaceProjects(
+  cli: string,
+  workspaceDirectory: string,
+  projectsDir: string,
+  existing: Set<string>,
+): Promise<unknown[]> {
+  const workspace = path.resolve(workspaceDirectory);
+  const candidates = [workspace];
+  try {
+    const entries = await readdir(workspace, { withFileTypes: true });
+    for (const entry of entries) if (entry.isDirectory()) candidates.push(path.join(workspace, entry.name));
+  } catch {
+    // unreadable workspace lists only the workspace itself
+  }
+  const out: unknown[] = [];
+  for (const folder of candidates) {
+    const resolved = path.resolve(folder);
+    if (resolved === path.resolve(projectsDir) || existing.has(resolved)) continue;
+    try {
+      if (!(await stat(path.join(resolved, 'craft.json'))).isFile()) continue;
+    } catch {
+      continue;
+    }
+    try {
+      const shown = await callPanelTool({ cli, tool: 'project_show', params: { project: resolved, limit: 1 }, mode: 'clean-room' });
+      if (shown && typeof shown === 'object') out.push({ ...(shown as Record<string, unknown>), key: resolved, folder: resolved });
+    } catch {
+      // skip a damaged or unreadable side project
+    }
+  }
+  return out;
 }
 
 export async function listProjects(options: {
@@ -257,9 +300,23 @@ export async function listProjects(options: {
       const folder = typeof project.folder === 'string' ? project.folder : '';
       return { ...project, key: projectKey(projectsDir, folder) ?? '' };
     });
-    return { projectsDir, exists: await isDirectory(projectsDir), data: { ...record, projects } };
+    const existing = new Set(
+      projects.map((value) => (value && typeof value === 'object' ? String((value as Record<string, unknown>).folder ?? '') : '')),
+    );
+    const extras = await workspaceProjects(options.cli, options.workspaceDirectory, projectsDir, existing);
+    const merged = [...projects, ...extras];
+    return { projectsDir, exists: await isDirectory(projectsDir), data: { ...record, projects: merged, count: merged.length } };
   }
   return { projectsDir, exists: await isDirectory(projectsDir), data };
+}
+
+export async function projectFolder(options: {
+  workspaceDirectory: string;
+  project: string;
+}): Promise<string> {
+  const folder = resolveProjectDirectory(projectsDirOf(options.workspaceDirectory), options.project, options.workspaceDirectory);
+  if (!(await isDirectory(folder))) throw new Error('That project was not found in this workspace.');
+  return folder;
 }
 
 export async function showProject(options: {
@@ -268,7 +325,7 @@ export async function showProject(options: {
   project: string;
 }): Promise<{ exists: boolean; data: unknown }> {
   const projectsDir = projectsDirOf(options.workspaceDirectory);
-  const folder = resolveProjectDirectory(projectsDir, options.project);
+  const folder = resolveProjectDirectory(projectsDir, options.project, options.workspaceDirectory);
   if (!(await isDirectory(folder))) return { exists: false, data: null };
   const data = await callPanelTool({
     cli: options.cli,
@@ -279,23 +336,163 @@ export async function showProject(options: {
   return { exists: true, data };
 }
 
+/** Run a fixed tool through the sibling CLI as the person, not as an agent. */
+export async function callPersonTool(options: {
+  cli: string;
+  tool: string;
+  params: Record<string, unknown>;
+  configDir?: string;
+  timeoutMs?: number;
+}): Promise<unknown> {
+  const args = [options.tool.replaceAll('_', '-'), '--json', JSON.stringify(options.params ?? {})];
+  const env: Record<string, string | undefined> = { ...process.env };
+  delete env.CRAFT_ANYTHING_AGENT;
+  if (options.configDir) env.CRAFT_ANYTHING_CONFIG_DIR = options.configDir;
+  let stdout = '';
+  let stderr = '';
+  try {
+    const out = await run(options.cli, args, {
+      timeout: options.timeoutMs ?? 20_000,
+      windowsHide: true,
+      maxBuffer: 16 * 1024 * 1024,
+      env,
+    });
+    stdout = out.stdout;
+    stderr = out.stderr;
+  } catch (failure) {
+    const failed = failure as { stdout?: unknown; stderr?: unknown; message?: unknown };
+    if (typeof failed.stdout === 'string') stdout = failed.stdout;
+    if (typeof failed.stderr === 'string') stderr = failed.stderr;
+    if (!stdout.trim()) {
+      if (stderr.trim()) throw new Error(stderr.trim());
+      throw failure;
+    }
+  }
+  const parsed: unknown = JSON.parse(stdout);
+  if (parsed && typeof parsed === 'object' && 'error' in parsed) {
+    throw new Error(errorText((parsed as { error: unknown }).error));
+  }
+  return parsed && typeof parsed === 'object' && 'result' in parsed
+    ? (parsed as { result: unknown }).result
+    : parsed;
+}
+
 export async function answerQuestion(options: {
   cli: string;
+  configDir?: string;
   workspaceDirectory: string;
   project: string;
   id: string;
   choice?: string;
   text?: string;
+  allow?: boolean;
+  always?: boolean;
 }): Promise<unknown> {
   const projectsDir = projectsDirOf(options.workspaceDirectory);
-  const folder = resolveProjectDirectory(projectsDir, options.project);
+  const folder = resolveProjectDirectory(projectsDir, options.project, options.workspaceDirectory);
   const params: Record<string, unknown> = { project: folder, id: options.id };
   if (options.choice !== undefined && options.choice.trim()) params.choice = options.choice.trim();
   if (options.text !== undefined && options.text.trim()) params.text = options.text.trim();
+  if (options.allow !== undefined) params.allow = options.allow;
+  if (options.always === true) params.always = true;
+  return callPersonTool({
+    cli: options.cli,
+    configDir: options.configDir,
+    tool: 'project-inbox-answer',
+    params,
+  });
+}
+
+export async function projectApprovals(options: {
+  cli: string;
+  configDir?: string;
+  workspaceDirectory: string;
+  project: string;
+  kind?: string;
+  mode?: string;
+}): Promise<unknown> {
+  const projectsDir = projectsDirOf(options.workspaceDirectory);
+  const folder = resolveProjectDirectory(projectsDir, options.project, options.workspaceDirectory);
+  if ((options.kind === undefined) !== (options.mode === undefined)) {
+    throw new Error('Give both kind and mode, or neither to read.');
+  }
+  const params: Record<string, unknown> = { project: folder };
+  if (options.kind !== undefined) params.kind = options.kind;
+  if (options.mode !== undefined) params.mode = options.mode;
+  return callPersonTool({
+    cli: options.cli,
+    configDir: options.configDir,
+    tool: 'project-approvals-set',
+    params,
+  });
+}
+
+export async function projectQuestions(options: {
+  cli: string;
+  configDir?: string;
+  workspaceDirectory: string;
+  project: string;
+  mode?: 'ask' | 'decide' | 'default';
+}): Promise<unknown> {
+  const projectsDir = projectsDirOf(options.workspaceDirectory);
+  const folder = resolveProjectDirectory(projectsDir, options.project, options.workspaceDirectory);
+  const params: Record<string, unknown> = { project: folder };
+  if (options.mode !== undefined) params.mode = options.mode;
+  return callPersonTool({
+    cli: options.cli,
+    configDir: options.configDir,
+    tool: 'project-questions-set',
+    params,
+  });
+}
+
+export async function manageProject(options: {
+  cli: string;
+  configDir?: string;
+  workspaceDirectory: string;
+  project: string;
+  action: 'rename' | 'duplicate' | 'delete' | 'finish' | 'open-folder';
+  name?: string;
+  confirm?: boolean;
+}): Promise<unknown> {
+  const projectsDir = projectsDirOf(options.workspaceDirectory);
+  const folder = resolveProjectDirectory(projectsDir, options.project, options.workspaceDirectory);
+  let tool = 'project-open-folder';
+  const params: Record<string, unknown> = { project: folder };
+  if (options.action === 'rename') {
+    const name = (options.name ?? '').trim();
+    if (!name) throw new Error('Give the project a name.');
+    tool = 'project-rename';
+    params.name = name;
+  } else if (options.action === 'duplicate') {
+    tool = 'project-duplicate';
+  } else if (options.action === 'delete') {
+    if (options.confirm !== true) throw new Error('Deleting a project needs confirmation.');
+    tool = 'project-delete';
+    params.confirm = true;
+  } else if (options.action === 'finish') {
+    tool = 'project-build-finish';
+  }
+  return callPersonTool({
+    cli: options.cli,
+    configDir: options.configDir,
+    tool,
+    params,
+  });
+}
+
+export async function selectTarget(options: {
+  cli: string;
+  workspaceDirectory: string;
+  targetId: string;
+}): Promise<unknown> {
+  const project = path.join(options.workspaceDirectory, PROJECT_FOLDER);
+  if (!(await isDirectory(project))) throw new Error('Nothing is open yet.');
   return callPanelTool({
     cli: options.cli,
-    tool: 'project_inbox_answer',
-    params,
+    tool: 'core_target_select',
+    params: { target_id: options.targetId },
     mode: 'clean-room',
+    project,
   });
 }

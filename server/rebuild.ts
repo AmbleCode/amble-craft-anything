@@ -17,10 +17,12 @@ const MAX_LOG_LINES = 160;
 const MAX_LOG_LINE = 600;
 
 export interface RebuildInput {
-  kind: MakeKind;
+  kind: MakeKind | 'follow-up';
   target?: string;
   request: string;
   mode: CraftMode;
+  projectFolder?: string;
+  resume?: boolean;
 }
 
 export interface RebuildStartOptions {
@@ -78,8 +80,13 @@ function validateInput(input: RebuildInput): string {
   }
   if (input.kind === 'fresh') return '-';
   const target = makeTargetArg(input.kind, input.target, request);
-  if (!target) throw new Error(input.kind === 'game' ? 'Choose the game file or folder first.' : 'Choose the app file or folder first.');
-  if (!path.isAbsolute(target)) throw new Error('Choose the full path to the app or game.');
+  if (!target) {
+    if (input.kind === 'project') throw new Error('Choose your project folder first.');
+    throw new Error(input.kind === 'game' ? 'Choose the game file or folder first.' : 'Choose the app file or folder first.');
+  }
+  if (!path.isAbsolute(target)) {
+    throw new Error(input.kind === 'project' ? 'Choose the full path to your project folder.' : 'Choose the full path to the app or game.');
+  }
   return target;
 }
 
@@ -109,63 +116,117 @@ export class RebuildManager {
 
   async start(options: RebuildStartOptions): Promise<CraftRun> {
     const request = options.input.request.trim();
-    const targetArg = validateInput(options.input);
+    const modeFlag = options.input.mode === 'deep' ? '--deep' : '--clean-room';
+    const projectsDir = path.join(options.directory, 'craft-anything');
+    let runKind: CraftRun['kind'] = options.input.kind;
+    let targetArg = '-';
+    let initialFolder: string | null = null;
+    let args: string[];
+    const continueFolder = options.input.projectFolder ? path.resolve(options.input.projectFolder) : null;
+    if (continueFolder) {
+      if (!options.input.resume && !request) throw new Error('Say what you want first.');
+      runKind = 'follow-up';
+      targetArg = continueFolder;
+      initialFolder = continueFolder;
+      args = [
+        modeFlag,
+        'rebuild',
+        '-',
+        options.input.resume ? '-' : request,
+        '--continue-in',
+        continueFolder,
+        ...(options.input.resume ? ['--resume'] : []),
+        '--backend',
+        'Amble agent',
+      ];
+    } else {
+      targetArg = validateInput(options.input);
+      if (options.input.kind === 'project') {
+        try {
+          if (!(await stat(targetArg)).isDirectory()) throw new Error('Choose a project folder.');
+        } catch (failure) {
+          if (failure instanceof Error && failure.message === 'Choose a project folder.') throw failure;
+          throw new Error('That project folder does not exist.');
+        }
+        const rel = path.relative(path.resolve(options.directory), path.resolve(targetArg));
+        if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+          throw new Error('Choose a project folder inside this workspace.');
+        }
+        runKind = 'project';
+        initialFolder = targetArg;
+        const hasProject = await stat(path.join(targetArg, 'craft.json')).then((info) => info.isFile()).catch(() => false);
+        args = hasProject
+          ? [modeFlag, 'rebuild', '-', request, '--continue-in', targetArg, '--backend', 'Amble agent']
+          : [modeFlag, 'rebuild', '-', request, '--project-folder', targetArg, '--existing', 'edit', '--backend', 'Amble agent'];
+      } else {
+        if (options.input.kind === 'app' || options.input.kind === 'game') {
+          try {
+            await stat(targetArg);
+          } catch {
+            throw new Error('That app or game path does not exist.');
+          }
+        }
+        args = [
+          modeFlag,
+          'rebuild',
+          targetArg,
+          request,
+          '--projects-dir',
+          projectsDir,
+          '--backend',
+          'Amble agent',
+        ];
+      }
+    }
     const agent = await readAgent(this.root);
     if (!agent) throw new Error('Choose an agent in Panel setup first.');
     const panel = await resolveCli(this.root);
     if (!panel) throw new Error('Install the Craft Anything panel first.');
     const cli = await resolveSiblingCli(panel.path);
-    if (options.input.kind === 'app' || options.input.kind === 'game') {
-      try {
-        await stat(targetArg);
-      } catch {
-        throw new Error('That app or game path does not exist.');
-      }
-    }
-    const projectsDir = path.join(options.directory, 'craft-anything');
     await mkdir(projectsDir, { recursive: true });
     await writeAgentConfig(this.root, panel.path, projectsDir);
-    const bridge = await startAgentBridge({
-      host: options.host,
-      selection: () => readAgent(this.root),
-    });
-    const args = [
-      options.input.mode === 'deep' ? '--deep' : '--clean-room',
-      'rebuild',
-      targetArg,
-      request,
-      '--projects-dir',
-      projectsDir,
-      '--backend',
-      'Amble agent',
-    ];
-    const child = spawn(cli, args, {
-      cwd: options.directory,
-      env: {
-        ...process.env,
-        CRAFT_ANYTHING_CONFIG_DIR: path.join(this.root, 'config'),
-        AMBLE_CRAFT_BRIDGE_PORT: String(bridge.port),
-        AMBLE_CRAFT_BRIDGE_TOKEN: bridge.token,
-        AMBLE_CRAFT_INBOX_ONLY: '1',
-      },
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
     const run: CraftRun = {
       id: randomUUID(),
       workspaceId: options.workspaceId,
-      kind: options.input.kind,
-      request,
+      kind: runKind,
+      request: options.input.resume ? 'Continue building' : request,
       target: targetArg,
       mode: options.input.mode,
       status: 'running',
-      projectFolder: null,
+      projectFolder: initialFolder,
+      agentId: null,
       log: [],
       startedAt: Date.now(),
       endedAt: null,
       exitCode: null,
       error: null,
     };
+    const wrappedHost: BridgeHost = {
+      create: async (createOptions) => {
+        const created = await options.host.create(createOptions);
+        run.agentId = created.id;
+        return created;
+      },
+      ref: (id) => options.host.ref(id),
+    };
+    const bridge = await startAgentBridge({
+      host: wrappedHost,
+      selection: () => readAgent(this.root),
+    });
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      CRAFT_ANYTHING_CONFIG_DIR: path.join(this.root, 'config'),
+      AMBLE_CRAFT_BRIDGE_PORT: String(bridge.port),
+      AMBLE_CRAFT_BRIDGE_TOKEN: bridge.token,
+      AMBLE_CRAFT_INBOX_ONLY: '1',
+    };
+    delete env.CRAFT_ANYTHING_AGENT;
+    const child = spawn(cli, args, {
+      cwd: options.directory,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
     const entry: InternalRun = { run, child, bridge, stopped: false, finished: false };
     this.runs.set(run.id, entry);
     const stdoutState = { buffer: '' };

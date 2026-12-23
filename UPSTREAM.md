@@ -44,7 +44,9 @@ adds `apps/craft-anything-panel` from `tools/panel/overrides/panel/`, replaces t
 
 ## Native panel
 
-The add-on panel is now a native Amble React Native UI (Home, Make, Project stages and questions, and the
-inspection workbench) wired through add-on RPCs and the sibling headless CLI. The upstream egui panel
-binary and its ACP bridge remain available as an escape hatch, so the upstream baseline and reviewed
-patches stay in place.
+The add-on panel is a native Amble React Native UI (Home, Make, Project stages, questions and
+approvals, project management and follow-ups, and the inspection workbench) wired through add-on RPCs
+and the sibling headless CLI. Person-only actions such as approval answers, per-kind approval controls
+and project delete run through the sibling CLI as the person. The upstream egui panel binary and its
+ACP bridge remain available as an escape hatch for upstream-only tools such as game-file extraction,
+pins and attachments, so the upstream baseline and reviewed patches stay in place.

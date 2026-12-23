@@ -15,7 +15,12 @@ vi.mock('node:child_process', async (importOriginal) => {
 import contribute from '../index.server';
 import {
   craftAnswerQuestion,
+  craftApprovals,
+  craftContinueProject,
+  craftManageProject,
   craftOpenTarget,
+  craftQuestions,
+  craftSelectTarget,
   craftProject,
   craftProjects,
   craftStartMake,
@@ -95,16 +100,49 @@ describe('native panel RPCs', () => {
     expect(craftOpenTarget.input.parse({ workspaceId: 'w', path: 'https://example.com' }).mode).toBe('clean-room');
     expect(craftAnswerQuestion.input.safeParse({ workspaceId: 'w', project: 'Site', id: 'q1' }).success).toBe(false);
     expect(craftAnswerQuestion.input.safeParse({ workspaceId: 'w', project: 'Site', id: 'q1', choice: 'Blue' }).success).toBe(true);
-    expect(craftAnswerQuestion.input.safeParse({ workspaceId: 'w', project: 'Site', id: 'q1', allow: true }).success).toBe(false);
+    expect(craftAnswerQuestion.input.safeParse({ workspaceId: 'w', project: 'Site', id: 'q1', allow: true }).success).toBe(true);
+    expect(craftAnswerQuestion.input.safeParse({ workspaceId: 'w', project: 'Site', id: 'q1', allow: false }).success).toBe(true);
+    expect(craftAnswerQuestion.input.safeParse({ workspaceId: 'w', project: 'Site', id: 'q1', always: true }).success).toBe(false);
     expect(craftAnswerQuestion.input.safeParse({ workspaceId: 'w', project: 'Site', id: '../bad', text: 'x' }).success).toBe(false);
     expect([...WORKBENCH_VIEWS]).toEqual([
       'targets', 'functions', 'strings', 'imports', 'sections', 'classes', 'modules', 'resources', 'saved', 'evidence', 'unknowns', 'log',
     ]);
-    const names = [craftWorkbench, craftProjects, craftProject, craftAnswerQuestion, craftStartMake, craftStopMake, craftOpenTarget].map((item) => item.name);
+    const nativeContracts = [
+      craftWorkbench,
+      craftProjects,
+      craftProject,
+      craftAnswerQuestion,
+      craftApprovals,
+      craftQuestions,
+      craftStartMake,
+      craftStopMake,
+      craftContinueProject,
+      craftManageProject,
+      craftSelectTarget,
+      craftOpenTarget,
+    ];
+    const names = nativeContracts.map((item) => item.name);
     expect(new Set(names).size).toBe(names.length);
-    for (const item of [craftWorkbench, craftProjects, craftProject, craftAnswerQuestion, craftStartMake, craftStopMake, craftOpenTarget]) {
+    for (const item of nativeContracts) {
       expect((item as { agent?: unknown }).agent).toBeUndefined();
     }
+    expect(craftApprovals.input.safeParse({ workspaceId: 'w', project: 'Site' }).success).toBe(true);
+    expect(craftApprovals.input.safeParse({ workspaceId: 'w', project: 'Site', kind: 'publish', mode: 'ask' }).success).toBe(true);
+    expect(craftApprovals.input.safeParse({ workspaceId: 'w', project: 'Site', kind: 'publish' }).success).toBe(false);
+    expect(craftApprovals.input.safeParse({ workspaceId: 'w', project: 'Site', kind: 'publish', mode: 'always' }).success).toBe(false);
+    expect(craftQuestions.input.parse({ workspaceId: 'w', project: 'Site' })).toEqual({ workspaceId: 'w', project: 'Site' });
+    expect(craftContinueProject.input.parse({ workspaceId: 'w', project: 'Site', request: 'Make it blue' })).toEqual({
+      workspaceId: 'w',
+      project: 'Site',
+      request: 'Make it blue',
+      resume: false,
+      mode: 'clean-room',
+    });
+    expect(craftContinueProject.input.safeParse({ workspaceId: 'w', project: 'Site', request: '  ' }).success).toBe(false);
+    expect(craftContinueProject.input.parse({ workspaceId: 'w', project: 'Site', resume: true }).mode).toBe('clean-room');
+    expect(craftManageProject.input.safeParse({ workspaceId: 'w', project: 'Site', action: 'delete' }).success).toBe(true);
+    expect(craftManageProject.input.safeParse({ workspaceId: 'w', project: 'Site', action: 'shell' }).success).toBe(false);
+    expect(craftSelectTarget.input.safeParse({ workspaceId: 'w', targetId: 't1' }).success).toBe(true);
   });
 
   it('reads fixed workbench views and passes explicit mode, group and evidence id', async () => {
@@ -203,16 +241,46 @@ describe('native panel RPCs', () => {
     expect(mock().calls[1].args[1]).toBe('project_show');
     expect(JSON.parse(mock().calls[1].args[mock().calls[1].args.indexOf('--params') + 1])).toEqual({ project: folder, limit: 200 });
 
+    const sibling = path.join(path.dirname(cliPath), process.platform === 'win32' ? 'craft-anything-cli.exe' : 'craft-anything-cli');
     const answered = await handlers.get('craft.answer')!({ workspaceId: 'w1', project: 'Site', id: 'q1', choice: 'Blue' }, hostFor(workspace));
     expect(answered).toEqual({ result: { answered: 'q1', shown: 'Blue' } });
-    expect(mock().calls[2].args[1]).toBe('project_inbox_answer');
-    expect(JSON.parse(mock().calls[2].args[mock().calls[2].args.indexOf('--params') + 1])).toEqual({ project: folder, id: 'q1', choice: 'Blue' });
+    expect(mock().calls[2].command).toBe(sibling);
+    expect(mock().calls[2].args[0]).toBe('project-inbox-answer');
+    expect(mock().calls[2].args[1]).toBe('--json');
+    expect(JSON.parse(mock().calls[2].args[2])).toEqual({ project: folder, id: 'q1', choice: 'Blue' });
+    expect((mock().calls[2].options.env as Record<string, string>).CRAFT_ANYTHING_CONFIG_DIR).toBe(
+      path.join(home, 'plugin-data', 'craft-anything', 'config'),
+    );
 
     const before = mock().calls.length;
     await expect(handlers.get('craft.project')!({ workspaceId: 'w1', project: '../outside' }, hostFor(workspace))).rejects.toThrow(/not valid/);
-    await expect(handlers.get('craft.project')!({ workspaceId: 'w1', project: '/etc' }, hostFor(workspace))).rejects.toThrow(/not valid/);
+    await expect(handlers.get('craft.project')!({ workspaceId: 'w1', project: '/etc' }, hostFor(workspace))).rejects.toThrow(/outside this workspace/);
     expect(await handlers.get('craft.project')!({ workspaceId: 'w1', project: 'Missing' }, hostFor(workspace))).toEqual({ exists: false, data: null });
     expect(mock().calls.length).toBe(before);
+    cleanup();
+  });
+
+  it('lists and opens a project folder inside the workspace for Work on my project', async () => {
+    await installFakeCli();
+    const own = path.join(workspace, 'MyApp');
+    await mkdir(own, { recursive: true });
+    await writeFile(path.join(own, 'craft.json'), '{}');
+    const { handlers, cleanup } = setup();
+    mock().respondWith((call) =>
+      call.args[1] === 'project_list'
+        ? JSON.stringify({ result: { projects_dir: path.join(workspace, 'craft-anything'), projects: [] } })
+        : JSON.stringify({ result: { name: 'MyApp', folder: own, status: 'building', questions: [] } }),
+    );
+    const listed = await handlers.get('craft.projects')!({ workspaceId: 'w1' }, hostFor(workspace));
+    expect(listed.data.projects).toHaveLength(1);
+    expect(listed.data.projects[0].key).toBe(own);
+    expect(mock().calls.map((call) => call.args[1])).toEqual(['project_list', 'project_show']);
+    const shown = await handlers.get('craft.project')!({ workspaceId: 'w1', project: own }, hostFor(workspace));
+    expect(shown.exists).toBe(true);
+    expect(shown.data.name).toBe('MyApp');
+    await expect(
+      handlers.get('craft.project')!({ workspaceId: 'w1', project: '/outside/folder' }, hostFor(workspace)),
+    ).rejects.toThrow(/outside this workspace/);
     cleanup();
   });
 
@@ -229,6 +297,97 @@ describe('native panel RPCs', () => {
     await open({ workspaceId: 'w1', path: 'C:/Apps/Demo.exe', mode: 'deep' });
     expect(mock().calls[1].args[1]).toBe('core_target_open');
     expect(mock().calls[1].args.slice(-2)).toEqual(['--mode', 'deep']);
+    cleanup();
+  });
+
+  it('answers approvals as the person with allow and always choices', async () => {
+    await installFakeCli();
+    const folder = path.join(workspace, 'craft-anything', 'Site');
+    await mkdir(folder, { recursive: true });
+    const { handlers, cleanup } = setup();
+    mock().respondWith(() => JSON.stringify({ result: { answered: 'a1', shown: 'Allowed for this project' } }));
+    process.env.CRAFT_ANYTHING_AGENT = 'deep';
+    const out = await handlers.get('craft.answer')!(
+      { workspaceId: 'w1', project: 'Site', id: 'a1', allow: true, always: true },
+      hostFor(workspace),
+    );
+    expect(out).toEqual({ result: { answered: 'a1', shown: 'Allowed for this project' } });
+    expect(mock().calls[0].args[0]).toBe('project-inbox-answer');
+    expect(JSON.parse(mock().calls[0].args[2])).toEqual({ project: folder, id: 'a1', allow: true, always: true });
+    expect((mock().calls[0].options.env as Record<string, string>).CRAFT_ANYTHING_AGENT).toBeUndefined();
+    delete process.env.CRAFT_ANYTHING_AGENT;
+    await handlers.get('craft.answer')!({ workspaceId: 'w1', project: 'Site', id: 'a2', allow: false }, hostFor(workspace));
+    expect(JSON.parse(mock().calls[1].args[2])).toEqual({ project: folder, id: 'a2', allow: false });
+    cleanup();
+  });
+
+  it('reads and changes project approvals and builder question mode', async () => {
+    await installFakeCli();
+    const folder = path.join(workspace, 'craft-anything', 'Site');
+    await mkdir(folder, { recursive: true });
+    const { handlers, cleanup } = setup();
+    mock().respondWith(() =>
+      JSON.stringify({
+        result: {
+          auto_mode: true,
+          kinds: [{ kind: 'publish', what: 'pushing or publishing anything', gets: 'refuse', chosen: null, default: 'refuse' }],
+        },
+      }),
+    );
+    const read = await handlers.get('craft.approvals')!({ workspaceId: 'w1', project: 'Site' }, hostFor(workspace));
+    expect(read.result.kinds[0].kind).toBe('publish');
+    expect(mock().calls[0].args).toEqual(['project-approvals-set', '--json', JSON.stringify({ project: folder })]);
+    await handlers.get('craft.approvals')!({ workspaceId: 'w1', project: 'Site', kind: 'publish', mode: 'allow' }, hostFor(workspace));
+    expect(JSON.parse(mock().calls[1].args[2])).toEqual({ project: folder, kind: 'publish', mode: 'allow' });
+    await handlers.get('craft.questions')!({ workspaceId: 'w1', project: 'Site', mode: 'decide' }, hostFor(workspace));
+    expect(mock().calls[2].args[0]).toBe('project-questions-set');
+    expect(JSON.parse(mock().calls[2].args[2])).toEqual({ project: folder, mode: 'decide' });
+    cleanup();
+  });
+
+  it('renames, duplicates, finishes, opens and deletes a project with confirmation', async () => {
+    await installFakeCli();
+    const folder = path.join(workspace, 'craft-anything', 'Site');
+    await mkdir(folder, { recursive: true });
+    const { handlers, cleanup } = setup();
+    mock().respondWith(() => JSON.stringify({ result: { project: folder, name: 'Renamed' } }));
+    const manage = (input: object) => handlers.get('craft.manage')!({ workspaceId: 'w1', project: 'Site', ...input }, hostFor(workspace));
+    await manage({ action: 'rename', name: 'Renamed' });
+    expect(mock().calls[0].args[0]).toBe('project-rename');
+    expect(JSON.parse(mock().calls[0].args[2])).toEqual({ project: folder, name: 'Renamed' });
+    await manage({ action: 'duplicate' });
+    expect(mock().calls[1].args[0]).toBe('project-duplicate');
+    await manage({ action: 'finish' });
+    expect(mock().calls[2].args[0]).toBe('project-build-finish');
+    await manage({ action: 'open-folder' });
+    expect(mock().calls[3].args[0]).toBe('project-open-folder');
+    await expect(manage({ action: 'delete' })).rejects.toThrow('Deleting a project needs confirmation.');
+    expect(mock().calls).toHaveLength(4);
+    await manage({ action: 'delete', confirm: true });
+    expect(mock().calls[4].args[0]).toBe('project-delete');
+    expect(JSON.parse(mock().calls[4].args[2])).toEqual({ project: folder, confirm: true });
+    await expect(manage({ action: 'rename', name: '   ' })).rejects.toThrow('Give the project a name.');
+    await expect(handlers.get('craft.continue')!({ workspaceId: 'w1', project: 'Missing', resume: true, mode: 'clean-room' }, hostFor(workspace))).rejects.toThrow(/not found/);
+    cleanup();
+  });
+
+  it('switches the active target through the shared inspection project', async () => {
+    await installFakeCli();
+    await mkdir(path.join(workspace, 'craft-anything.cany'));
+    const { handlers, cleanup } = setup();
+    mock().respondWith(() => JSON.stringify({ result: { active: 't2' } }));
+    const out = await handlers.get('craft.select-target')!({ workspaceId: 'w1', targetId: 't2' }, hostFor(workspace));
+    expect(out).toEqual({ result: { active: 't2' } });
+    expect(mock().calls[0].args).toEqual([
+      '--call-tool',
+      'core_target_select',
+      '--project',
+      path.join(workspace, 'craft-anything.cany'),
+      '--params',
+      JSON.stringify({ target_id: 't2' }),
+      '--mode',
+      'clean-room',
+    ]);
     cleanup();
   });
 

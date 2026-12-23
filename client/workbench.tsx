@@ -6,6 +6,7 @@ import { Icon, ScrollView } from '@amble/plugin/client/ui';
 import {
   craftOpenTarget,
   craftProjects,
+  craftSelectTarget,
   craftWorkbench,
   SAVED_GROUPS,
   type CraftMode,
@@ -182,6 +183,7 @@ export function WorkbenchScreen({
   const readWorkbench = useRpc(craftWorkbench);
   const readProjects = useRpc(craftProjects);
   const openTargetRpc = useRpc(craftOpenTarget);
+  const selectTargetRpc = useRpc(craftSelectTarget);
   const [category, setCategory] = useState<Category>('targets');
   const [mode, setMode] = useState<CraftMode>('clean-room');
   const [group, setGroup] = useState<SavedGroup>('functions');
@@ -198,6 +200,7 @@ export function WorkbenchScreen({
   const [openPath, setOpenPath] = useState('');
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
 
   const blockedCleanRoom = viewNeedsDeep(category) && mode === 'clean-room';
 
@@ -251,6 +254,20 @@ export function WorkbenchScreen({
     }
   };
 
+  const useTarget = async (targetId: string) => {
+    if (selecting) return;
+    setSelecting(true);
+    setError(null);
+    try {
+      await selectTargetRpc({ workspaceId, targetId });
+      await load();
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setSelecting(false);
+    }
+  };
+
   const selectRow = async (row: unknown) => {
     setSelected(row);
     setExtraDetail(null);
@@ -297,7 +314,7 @@ export function WorkbenchScreen({
         <View style={styles.header}>
           <View style={styles.headerMain}>
             <Text style={styles.headerTitle}>Full Craft Anything panel</Text>
-            <Text style={styles.tiny}>The upstream workbench stays available as an escape hatch for screens not yet native.</Text>
+            <Text style={styles.tiny}>The upstream workbench stays available as an escape hatch for upstream-only tools such as game-file extraction, pins and attachments.</Text>
           </View>
           <View style={styles.headerActions}>
             <Button label='Native workbench' icon='ChevronLeft' compact onPress={() => setShowFull(false)} theme={theme} styles={styles} />
@@ -352,6 +369,11 @@ export function WorkbenchScreen({
             <Badge label={category} tone={rowTone(category, selected)} theme={theme} styles={styles} />
           </View>
           {rowSubtitle(category, selected) ? <Text style={styles.muted}>{rowSubtitle(category, selected)}</Text> : null}
+          {category === 'targets' && recordOf(selected)?.target_id && recordOf(selected)?.target_id !== activeId ? (
+            <View style={styles.wrap}>
+              <Button label={selecting ? 'Switching…' : 'Use this target'} icon='Check' compact disabled={selecting} onPress={() => void useTarget(String(recordOf(selected)?.target_id))} theme={theme} styles={styles} />
+            </View>
+          ) : null}
           {detailError ? <ErrorNotice message={detailError} theme={theme} styles={styles} /> : null}
           {detailLoading ? <Text style={styles.muted}>Loading full evidence…</Text> : null}
           {extraDetail ? (

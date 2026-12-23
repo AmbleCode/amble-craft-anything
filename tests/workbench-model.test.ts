@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  APPROVAL_DENY_LABEL,
+  agentPermissionWaiting,
+  approvalCardModel,
+  approvalChoiceFor,
+  approvalKindLabel,
+  approvalModeFromChoice,
+  approvalTitle,
+  approvalsStateFrom,
   codeText,
+  projectCanContinue,
+  projectCanFinish,
+  projectInterrupted,
+  questionsSettingFrom,
+  runActive,
   describeFeedItem,
   evidenceSummary,
   feedEntries,
@@ -160,7 +173,7 @@ describe('project summaries, questions and feed', () => {
     expect(describeFeedItem({ Agent: { text: 'Looking', streaming: false } })).toMatchObject({ kind: 'agent', text: 'Looking' });
     expect(describeFeedItem({ Work: { tools: [['Read', true], ['Bash', false]], notes: [] } })).toMatchObject({ kind: 'work' });
     expect(describeFeedItem({ Ask: { request: { title: 'Colour?', detail: 'Pick' }, answer: null } })).toMatchObject({ kind: 'ask', tone: 'warning' });
-    expect(describeFeedItem({ Ask: { request: { title: 'Colour?' }, answer: 'Blue' } })).toMatchObject({ kind: 'ask', tone: 'success', text: 'Answered: Blue' });
+    expect(describeFeedItem({ Ask: { request: { title: 'Colour?' }, answer: 'Blue' } })).toMatchObject({ kind: 'ask', tone: 'success', text: 'You answered: Blue' });
     expect(describeFeedItem({ Check: { number: 2, round: 1, passed: true, similarity: 93.2, note: 'Close' } })).toMatchObject({ kind: 'check', title: 'Check 2 · 93% alike', tone: 'success' });
     expect(describeFeedItem({ Error: { message: 'Broke', remediation: 'Fix it' } })).toMatchObject({ kind: 'error', text: 'Broke Fix it' });
     expect(describeFeedItem({ Plan: [{ text: 'Read', status: 'done' }, { text: 'Write', status: 'todo' }] })).toMatchObject({ kind: 'plan' });
@@ -185,5 +198,91 @@ describe('project summaries, questions and feed', () => {
     expect(savedGroupTitle('call_graph')).toBe('Call graph');
     expect(savedGroupTitle('decompiled')).toBe('Decompiled');
     expect(formatBytes(1536)).toBe('1.5 KB');
+  });
+});
+
+describe('native approval and waiting models', () => {
+  it('builds the approval card title, note and actions from the request', () => {
+    expect(approvalTitle('Run the build')).toBe('May I run the build?');
+    expect(approvalKindLabel('outside_files')).toBe('Files outside the project');
+    const withAction = approvalCardModel({
+      id: 'a1',
+      kind: 'approval',
+      title: 'Publish the build',
+      detail: 'git push',
+      choices: [],
+      allowText: false,
+      action: 'publish',
+    });
+    expect(withAction?.title).toBe('May I publish the build?');
+    expect(withAction?.detail).toBe('git push');
+    expect(withAction?.canAlways).toBe(true);
+    expect(withAction?.actions.map((action) => action.label)).toEqual(['Allow once', 'Always for this project', APPROVAL_DENY_LABEL]);
+    expect(withAction?.actions[0]).toMatchObject({ allow: true });
+    expect(withAction?.actions[1]).toMatchObject({ allow: true, always: true });
+    expect(withAction?.actions[2]).toMatchObject({ allow: false });
+    const noAction = approvalCardModel({
+      id: 'a2',
+      kind: 'approval',
+      title: 'Spend past the limit',
+      detail: '',
+      choices: [],
+      allowText: false,
+      action: null,
+    });
+    expect(noAction?.actions.map((action) => action.label)).toEqual(['Allow once', APPROVAL_DENY_LABEL]);
+    expect(approvalCardModel({ id: 'q', kind: 'question', title: 'x', detail: '', choices: [], allowText: true, action: null })).toBeNull();
+  });
+
+  it('parses approvals and builder question settings from the CLI tool results', () => {
+    const state = approvalsStateFrom({
+      auto_mode: true,
+      kinds: [
+        { kind: 'web', what: 'reading the web', gets: 'allow', chosen: null, default: 'allow' },
+        { kind: 'publish', what: 'pushing or publishing anything', gets: 'ask', chosen: 'ask', default: 'refuse' },
+      ],
+    });
+    expect(state.autoMode).toBe(true);
+    expect(state.rows).toHaveLength(2);
+    expect(state.rows[0].label).toBe('Reading the web');
+    expect(approvalChoiceFor(state.rows[0])).toBe('default');
+    expect(approvalChoiceFor(state.rows[1])).toBe('ask');
+    expect(approvalModeFromChoice('refuse')).toBe('refuse');
+    expect(approvalModeFromChoice('bogus')).toBe('default');
+    expect(questionsSettingFrom({ questions: 'decide', chosen: 'decide', app_default: 'ask' })).toEqual({
+      mode: 'decide',
+      chosen: 'decide',
+      appDefault: 'ask',
+    });
+    expect(questionsSettingFrom({ questions: 'ask', chosen: null, app_default: 'ask' }).mode).toBe('ask');
+    expect(questionsSettingFrom(null).mode).toBe('ask');
+  });
+
+  it('detects agent permission waits from feed items and console logs', () => {
+    const data = {
+      conversation: {
+        items: [{ Agent: { text: 'Waiting for your permission: Bash. Answer it in the Craft Anything agent chat in Amble.' } }],
+      },
+    };
+    expect(agentPermissionWaiting(data, [])).toBe('Bash');
+    expect(agentPermissionWaiting(null, ['other line', 'Waiting for your permission: Write file. Answer it in the chat.'])).toBe('Write file');
+    expect(agentPermissionWaiting(null, ['nothing'])).toBeNull();
+  });
+
+  it('decides paused, interrupted, continue and finish states', () => {
+    expect(runActive({ status: 'running' })).toBe(true);
+    expect(runActive({ status: 'starting' })).toBe(true);
+    expect(runActive({ status: 'done' })).toBe(false);
+    expect(projectInterrupted('building', false)).toBe(true);
+    expect(projectInterrupted('building', true)).toBe(false);
+    expect(projectInterrupted('ready', false)).toBe(false);
+    expect(projectCanContinue('stopped', false)).toBe(true);
+    expect(projectCanContinue('checking', false)).toBe(true);
+    expect(projectCanContinue('building', true)).toBe(false);
+    expect(projectCanContinue('ready', false)).toBe(false);
+    expect(projectCanFinish('stopped', false)).toBe(true);
+    expect(projectCanFinish('ready', false)).toBe(false);
+    expect(projectCanFinish('new', false)).toBe(false);
+    expect(projectCanFinish('building', true)).toBe(false);
   });
 });

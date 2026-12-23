@@ -22,8 +22,9 @@ Amble modifies Craft Anything at build time (`tools/panel/patches.mjs` and
 - A small bridge binary (`craft-anything-panel`) runs the real upstream egui interface offscreen
   and exchanges input and PNG frames with the add-on's workspace panel.
 - A native Amble React Native panel renders Home, Make, the project page and the inspection workbench
-  through add-on RPCs over the shared project and the headless build CLI. Upstream egui remains
-  available as an installed escape hatch through the same bridge binary.
+  through add-on RPCs over the shared project and the headless build CLI, including native approval
+  cards, per-kind approval settings, follow-ups, resume and project management through the person-mode
+  CLI. Upstream egui remains available as an installed escape hatch through the same bridge binary.
 - When AMBLE_CRAFT_INBOX_ONLY is set, the headless rebuild command waits for project questions to be
   answered through the project inbox instead of prompting on stdin.
 

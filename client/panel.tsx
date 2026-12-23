@@ -4,6 +4,7 @@ import type { PluginTheme } from '@amble/plugin';
 import { useRpc, type PluginWorkspacePanelProps } from '@amble/plugin/client';
 import { ScrollView } from '@amble/plugin/client/ui';
 import { craftStatus, type CraftRun, type CraftStatus } from '../shared/actions';
+import type { MakeKind } from '../shared/workbench';
 import { HomeScreen } from './home';
 import { MakeScreen } from './make';
 import { ProjectScreen } from './project';
@@ -17,7 +18,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelProps) {
+export function CraftPanel({ workspaceId, theme, layout, navigation }: PluginWorkspacePanelProps) {
   const styles = useCraftStyles(theme);
   const readStatus = useRpc(craftStatus);
   const [status, setStatus] = useState<CraftStatus | null>(null);
@@ -25,6 +26,7 @@ export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelP
   const [screen, setScreen] = useState<Screen>('home');
   const [projectKey, setProjectKey] = useState<string | null>(null);
   const [pendingRun, setPendingRun] = useState<CraftRun | null>(null);
+  const [makeKind, setMakeKind] = useState<MakeKind>('fresh');
   const [showFull, setShowFull] = useState(false);
   const compact = layout.compact;
 
@@ -77,7 +79,7 @@ export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelP
         <View style={styles.header}>
           <View style={styles.headerMain}>
             <Text style={styles.headerTitle}>Full Craft Anything panel</Text>
-            <Text style={styles.tiny}>The upstream egui workbench is kept as an escape hatch for screens not yet native.</Text>
+            <Text style={styles.tiny}>The upstream egui workbench is kept as an escape hatch for upstream-only tools such as game-file extraction, pins and attachments.</Text>
           </View>
           <View style={styles.headerActions}>
             <Button label='Native view' icon='ChevronLeft' compact onPress={() => setShowFull(false)} theme={theme} styles={styles} />
@@ -109,7 +111,7 @@ export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelP
           <Card styles={styles}>
             <Text style={styles.sectionLabel}>Panel program</Text>
             <Install status={status} onChange={setStatus} theme={theme} />
-            <Text style={styles.tiny}>The add-on verifies the downloaded panel checksum before use. The full upstream egui panel stays available as an escape hatch.</Text>
+            <Text style={styles.tiny}>The add-on verifies the downloaded panel checksum before use. The full upstream egui panel stays available as an escape hatch for upstream-only tools.</Text>
           </Card>
           <Card styles={styles}>
             <Text style={styles.sectionLabel}>Safety</Text>
@@ -129,6 +131,7 @@ export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelP
         theme={theme}
         styles={styles}
         compact={compact}
+        initialKind={makeKind}
         onBack={() => setScreen('home')}
         onStarted={(run) => {
           setPendingRun(run);
@@ -154,8 +157,12 @@ export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelP
           setProjectKey(null);
           setScreen('home');
         }}
-        onOpenMake={() => setScreen('make')}
+        onOpenMake={() => {
+          setMakeKind('fresh');
+          setScreen('make');
+        }}
         onOpenWorkbench={() => setScreen('workbench')}
+        onOpenAgent={(agentId) => navigation?.openAgent({ agentId })}
       />
     );
   }
@@ -179,7 +186,10 @@ export function CraftPanel({ workspaceId, theme, layout }: PluginWorkspacePanelP
       theme={theme}
       styles={styles}
       compact={compact}
-      onOpenMake={() => setScreen('make')}
+      onOpenMake={(kind) => {
+        setMakeKind(kind ?? 'fresh');
+        setScreen('make');
+      }}
       onOpenProject={(key) => {
         setPendingRun(null);
         setProjectKey(key);

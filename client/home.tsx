@@ -25,7 +25,7 @@ export function HomeScreen({
   theme: PluginTheme;
   styles: CraftStyles;
   compact: boolean;
-  onOpenMake: () => void;
+  onOpenMake: (kind?: 'fresh' | 'project') => void;
   onOpenProject: (key: string) => void;
   onOpenWorkbench: () => void;
   onOpenSetup: () => void;
@@ -73,7 +73,8 @@ export function HomeScreen({
             Choose what to study, say what you want, then let your Amble agent build it in this workspace. Clean room is the default; Deep mode is always your choice.
           </Text>
           <View style={styles.wrap}>
-            <Button label='Make my own version' icon='Sparkles' primary onPress={onOpenMake} theme={theme} styles={styles} />
+            <Button label='Make my own version' icon='Sparkles' primary onPress={() => onOpenMake('fresh')} theme={theme} styles={styles} />
+            <Button label='Work on my project' icon='FolderOpen' onPress={() => onOpenMake('project')} theme={theme} styles={styles} />
             <Button label='Just look inside' icon='Search' onPress={onOpenWorkbench} theme={theme} styles={styles} />
           </View>
         </Card>
@@ -104,7 +105,7 @@ export function HomeScreen({
           {projects && projects.length === 0 ? (
             <Card styles={styles}>
               <EmptyState icon='Hammer' title='Nothing made yet' body='Start with a website, an app, a game or a fresh idea. Projects live in craft-anything inside this workspace.' theme={theme} styles={styles} />
-              <Button label='Make something' icon='Sparkles' primary onPress={onOpenMake} theme={theme} styles={styles} />
+              <Button label='Make something' icon='Sparkles' primary onPress={() => onOpenMake('fresh')} theme={theme} styles={styles} />
             </Card>
           ) : null}
           {projects?.map((project) => (

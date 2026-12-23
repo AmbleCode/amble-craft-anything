@@ -238,9 +238,9 @@ export function urlProblem(input: string): string | null {
   return null;
 }
 
-export type MakeKind = 'website' | 'app' | 'game' | 'fresh';
+export type MakeKind = 'website' | 'app' | 'game' | 'fresh' | 'project';
 
-export function makeTargetArg(kind: MakeKind, target: string | undefined, request: string): string {
+export function makeTargetArg(kind: MakeKind | 'follow-up', target: string | undefined, request: string): string {
   if (kind === 'fresh') return '-';
   const trimmed = (target || '').trim();
   if (kind === 'website') {
@@ -315,6 +315,7 @@ export interface ProjectQuestion {
   detail: string;
   choices: string[];
   allowText: boolean;
+  action: string | null;
 }
 
 export function projectQuestions(data: unknown): ProjectQuestion[] {
@@ -334,6 +335,7 @@ export function projectQuestions(data: unknown): ProjectQuestion[] {
         detail: textOf(item.detail) ?? '',
         choices: asArray(item.choices).map((choice) => textOf(choice) ?? '').filter(Boolean),
         allowText: item.allow_text !== false,
+        action: textOf(item.action) ?? null,
       },
     ];
   });
@@ -399,7 +401,7 @@ export function describeFeedItem(raw: unknown): FeedEntry {
         ...entry,
         kind: 'ask',
         title,
-        text: answered ? 'Answered: ' + answered : textOf(request?.detail) ?? 'Waiting for your answer.',
+        text: answered ? 'You answered: ' + answered : textOf(request?.detail) ?? 'Waiting for your answer.',
         tone: answered ? 'success' : 'warning',
       };
     }
@@ -489,4 +491,209 @@ export function evidenceSummary(value: unknown): {
     confidence: textOf(record.confidence) ?? '',
     subject: textOf(record.subject) ?? '',
   };
+}
+
+export const ACTION_KIND_NAMES = [
+  'web',
+  'commands',
+  'outside_files',
+  'publish',
+  'delete_outside',
+  'system',
+  'other_tools',
+] as const;
+
+export const APPROVAL_KIND_LABELS: Record<string, string> = {
+  web: 'Reading the web',
+  commands: 'Other commands',
+  outside_files: 'Files outside the project',
+  publish: 'Pushing and publishing',
+  delete_outside: 'Deleting outside the project',
+  system: 'System changes',
+  other_tools: 'Other tools',
+};
+
+export const APPROVAL_KIND_WHAT: Record<string, string> = {
+  web: 'reading the web',
+  commands: 'commands outside the usual build commands',
+  outside_files: 'changing files outside the project',
+  publish: 'pushing or publishing anything',
+  delete_outside: 'deleting anything outside the project or the temp folder',
+  system: 'changing the system, its settings or users, system files, or Craft Anything own records',
+  other_tools: 'tools with no approval rule of their own',
+};
+
+export const APPROVAL_CHOICES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'default', label: 'Default' },
+  { value: 'allow', label: 'Allow' },
+  { value: 'ask', label: 'Ask' },
+  { value: 'refuse', label: 'Refuse' },
+];
+
+export const APPROVAL_AUTO_NOTE =
+  'Default follows Auto mode: with it on, what can be undone goes ahead and the rest is refused; with it off, the builder asks.';
+
+export const APPROVAL_CARD_NOTE =
+  'This is outside what the builder may do on its own. Nothing happens until you say so.';
+
+export function approvalKindLabel(kind: string): string {
+  return APPROVAL_KIND_LABELS[kind] ?? kind;
+}
+
+export function approvalKindWhat(kind: string): string {
+  return APPROVAL_KIND_WHAT[kind] ?? kind;
+}
+
+export function lowerFirst(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return trimmed;
+  return trimmed[0].toLowerCase() + trimmed.slice(1);
+}
+
+export function approvalTitle(title: string): string {
+  return 'May I ' + lowerFirst(title) + '?';
+}
+
+export interface ApprovalAction {
+  label: string;
+  allow: boolean;
+  always?: boolean;
+}
+
+export interface ApprovalCardModel {
+  title: string;
+  detail: string;
+  canAlways: boolean;
+  note: string;
+  actions: ApprovalAction[];
+}
+
+export const APPROVAL_DENY_LABEL = 'Don' + String.fromCharCode(39) + 't allow';
+
+export function approvalCardModel(question: ProjectQuestion): ApprovalCardModel | null {
+  if (question.kind !== 'approval') return null;
+  const canAlways = Boolean(question.action);
+  const actions: ApprovalAction[] = [{ label: 'Allow once', allow: true }];
+  if (canAlways) actions.push({ label: 'Always for this project', allow: true, always: true });
+  actions.push({ label: APPROVAL_DENY_LABEL, allow: false });
+  return {
+    title: approvalTitle(question.title),
+    detail: question.detail,
+    canAlways,
+    note: APPROVAL_CARD_NOTE,
+    actions,
+  };
+}
+
+export interface ApprovalKindRow {
+  kind: string;
+  label: string;
+  what: string;
+  gets: string | null;
+  chosen: string | null;
+  default: string | null;
+}
+
+export interface ApprovalsState {
+  autoMode: boolean;
+  rows: ApprovalKindRow[];
+}
+
+function modeText(value: unknown): string | null {
+  if (typeof value === 'string' && value) return value;
+  return null;
+}
+
+export function approvalsStateFrom(data: unknown): ApprovalsState {
+  const record = asRecord(data);
+  const list = record && Array.isArray(record.kinds) ? record.kinds : [];
+  const rows: ApprovalKindRow[] = [];
+  for (const value of list) {
+    const item = asRecord(value);
+    const kind = textOf(item?.kind);
+    if (!item || !kind) continue;
+    rows.push({
+      kind,
+      label: approvalKindLabel(kind),
+      what: textOf(item.what) ?? approvalKindWhat(kind),
+      gets: modeText(item.gets),
+      chosen: modeText(item.chosen),
+      default: modeText(item.default),
+    });
+  }
+  return { autoMode: record?.auto_mode === true, rows };
+}
+
+export function approvalChoiceFor(row: ApprovalKindRow): string {
+  return row.chosen ?? 'default';
+}
+
+export function approvalModeFromChoice(choice: string): string {
+  return choice === 'allow' || choice === 'ask' || choice === 'refuse' ? choice : 'default';
+}
+
+export interface QuestionsSetting {
+  mode: 'ask' | 'decide';
+  chosen: string | null;
+  appDefault: string | null;
+}
+
+export function questionsSettingFrom(data: unknown): QuestionsSetting {
+  const record = asRecord(data);
+  const mode = record?.questions === 'decide' ? 'decide' : 'ask';
+  return {
+    mode,
+    chosen: modeText(record?.chosen),
+    appDefault: modeText(record?.app_default),
+  };
+}
+
+export function agentPermissionWaiting(data: unknown, logLines: readonly string[]): string | null {
+  const marker = 'Waiting for your permission: ';
+  const extract = (text: string): string | null => {
+    const at = text.indexOf(marker);
+    if (at < 0) return null;
+    let rest = text.slice(at + marker.length);
+    const end = rest.indexOf('. Answer it');
+    if (end >= 0) rest = rest.slice(0, end);
+    else {
+      const lineEnd = rest.indexOf(String.fromCharCode(10));
+      if (lineEnd >= 0) rest = rest.slice(0, lineEnd);
+    }
+    rest = rest.trim();
+    if (rest.endsWith('.')) rest = rest.slice(0, -1);
+    return rest || null;
+  };
+  for (const entry of feedEntries(data)) {
+    if (entry.kind !== 'agent') continue;
+    const what = extract(entry.text);
+    if (what) return what;
+  }
+  for (let i = logLines.length - 1; i >= 0; i -= 1) {
+    const what = extract(logLines[i]);
+    if (what) return what;
+  }
+  return null;
+}
+
+export function runActive(run: { status?: string } | null | undefined): boolean {
+  return run?.status === 'running' || run?.status === 'starting';
+}
+
+export function projectInterrupted(status: unknown, activeRun: boolean): boolean {
+  if (activeRun) return false;
+  const value = String(status ?? '').toLowerCase();
+  return value === 'inspecting' || value === 'building' || value === 'checking';
+}
+
+export function projectCanContinue(status: unknown, activeRun: boolean): boolean {
+  if (activeRun) return false;
+  const value = String(status ?? '').toLowerCase();
+  return value === 'stopped' || projectInterrupted(value, false);
+}
+
+export function projectCanFinish(status: unknown, activeRun: boolean): boolean {
+  if (activeRun) return false;
+  const value = String(status ?? '').toLowerCase();
+  return value !== 'ready' && value !== 'new';
 }

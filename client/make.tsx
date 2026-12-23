@@ -12,6 +12,7 @@ const KINDS: ReadonlyArray<{ value: MakeKind; label: string; blurb: string; icon
   { value: 'website', label: 'A website', blurb: 'Open a site as a visitor and rebuild it.', icon: 'Globe' },
   { value: 'app', label: 'An app', blurb: 'Study an app from outside or inside.', icon: 'AppWindow' },
   { value: 'game', label: 'A game', blurb: 'Rebuild a game or make one like it.', icon: 'Puzzle' },
+  { value: 'project', label: 'My project', blurb: 'Work on files you already have, edited in place.', icon: 'FolderOpen' },
   { value: 'fresh', label: 'Start fresh', blurb: 'Make something new from your idea.', icon: 'Sparkles' },
 ];
 
@@ -19,6 +20,7 @@ const SUGGESTIONS: Record<MakeKind, string[]> = {
   website: ['Recreate this website', 'Recreate it with darker colours'],
   app: ['Make my own version of this app', 'Recreate just its main feature'],
   game: ['Make a game that plays like this', 'Make a simpler version of this game'],
+  project: ['Add a dark mode', 'Change the colours and layout'],
   fresh: ['A website for my bakery', 'A simple snake game'],
 };
 
@@ -31,6 +33,7 @@ export function MakeScreen({
   theme,
   styles,
   compact,
+  initialKind = 'fresh',
   onBack,
   onStarted,
 }: {
@@ -38,11 +41,12 @@ export function MakeScreen({
   theme: PluginTheme;
   styles: CraftStyles;
   compact: boolean;
+  initialKind?: MakeKind;
   onBack: () => void;
   onStarted: (run: CraftRun) => void;
 }) {
   const start = useRpc(craftStartMake);
-  const [kind, setKind] = useState<MakeKind>('fresh');
+  const [kind, setKind] = useState<MakeKind>(initialKind);
   const [target, setTarget] = useState('');
   const [request, setRequest] = useState('');
   const [mode, setMode] = useState<CraftMode>('clean-room');
@@ -58,6 +62,7 @@ export function MakeScreen({
   const placeholder = useMemo(() => {
     if (kind === 'website') return 'For example: recreate this website';
     if (kind === 'app') return 'For example: the same app, but simpler';
+    if (kind === 'project') return 'For example: add a dark mode or change the colours';
     if (kind === 'game') return 'For example: the same game, with a high-score table';
     return 'For example: a website for my bakery';
   }, [kind]);
@@ -114,31 +119,47 @@ export function MakeScreen({
             </View>
           ) : null}
 
-          {kind === 'app' || kind === 'game' ? (
+          {kind === 'app' || kind === 'game' || kind === 'project' ? (
             <View style={styles.col}>
-              <Text style={styles.body}>{kind === 'game' ? 'Game file or folder on this computer:' : 'App file or folder on this computer:'}</Text>
-              <Field value={target} onChangeText={setTarget} placeholder={compact ? 'Full path' : 'For example: C:/Program Files/App or /Applications/App.app'} theme={theme} styles={styles} />
-              <Text style={styles.tiny}>Clean room studies it from outside (for example pictures of its window). Deep mode lets the agent read its files; use Deep only for software you own or may examine.</Text>
+              <Text style={styles.body}>
+                {kind === 'game'
+                  ? 'Game file or folder on this computer:'
+                  : kind === 'project'
+                    ? 'Your project folder inside this workspace:'
+                    : 'App file or folder on this computer:'}
+              </Text>
+              <Field value={target} onChangeText={setTarget} placeholder={compact ? 'Full path' : 'For example: C:/Projects/MyApp or /Users/me/Projects/MyApp'} theme={theme} styles={styles} />
+              <Text style={styles.tiny}>
+                {kind === 'project'
+                  ? 'Pick a project folder inside this workspace. Its files are edited in place and your files stay yours.'
+                  : 'Clean room studies it from outside (for example pictures of its window). Deep mode lets the agent read its files; use Deep only for software you own or may examine.'}
+              </Text>
             </View>
           ) : null}
 
-          <View style={styles.divider} />
-          <Text style={styles.sectionLabel}>How closely may the original be looked at?</Text>
-          <Segmented
-            options={[
-              { value: 'clean-room', label: 'Clean room', icon: 'Shield' },
-              { value: 'deep', label: 'Deep mode', icon: 'ShieldAlert' },
-            ]}
-            value={mode}
-            onChange={setMode}
-            theme={theme}
-            styles={styles}
-          />
-          <Text style={styles.tiny}>
-            {mode === 'deep'
-              ? 'Deep mode reads the original code, files and page source. Use it only for software you own or may examine.'
-              : 'Clean room never reads inside the original. Websites open as a visitor; apps and games are observed from outside.'}
-          </Text>
+          {kind !== 'project' ? (
+            <>
+              <View style={styles.divider} />
+              <Text style={styles.sectionLabel}>How closely may the original be looked at?</Text>
+              <Segmented
+                options={[
+                  { value: 'clean-room', label: 'Clean room', icon: 'Shield' },
+                  { value: 'deep', label: 'Deep mode', icon: 'ShieldAlert' },
+                ]}
+                value={mode}
+                onChange={setMode}
+                theme={theme}
+                styles={styles}
+              />
+              <Text style={styles.tiny}>
+                {mode === 'deep'
+                  ? 'Deep mode reads the original code, files and page source. Use it only for software you own or may examine.'
+                  : 'Clean room never reads inside the original. Websites open as a visitor; apps and games are observed from outside.'}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.tiny}>There is no original to choose Clean room or Deep for: your own files in the folder are edited in place.</Text>
+          )}
 
           <View style={styles.divider} />
           <Text style={styles.sectionLabel}>2 · Say what you want</Text>
@@ -154,7 +175,7 @@ export function MakeScreen({
           <View style={styles.divider} />
           <Text style={styles.sectionLabel}>Built by</Text>
           <Agent />
-          <Text style={styles.tiny}>Builds use this Amble agent under its own permissions. Every permission request stays in its chat in Amble for you to answer.</Text>
+          <Text style={styles.tiny}>Builds use this Amble agent under its own permissions. Every agent permission request stays in its chat in Amble for you to answer.</Text>
 
           {error ? <ErrorNotice message={error} theme={theme} styles={styles} /> : null}
           <View style={styles.rowBetween}>

@@ -120,6 +120,8 @@ export function useCraftStyles(theme: PluginTheme) {
         },
         buttonCompact: { minHeight: 34, paddingHorizontal: 10, paddingVertical: 6 },
         buttonPrimary: { backgroundColor: c.accent, borderColor: c.accent },
+        buttonDanger: { backgroundColor: c.statusDanger, borderColor: c.statusDanger },
+        buttonTextOnDanger: { color: c.accentForeground },
         buttonSelected: { borderColor: c.accent, backgroundColor: withAlpha(c.accent, 0.12) },
         buttonGhost: { backgroundColor: 'transparent' },
         buttonDisabled: { opacity: 0.45 },
@@ -252,6 +254,7 @@ export function Button({
   theme,
   styles,
   primary = false,
+  danger = false,
   selected = false,
   disabled = false,
   compact = false,
@@ -264,6 +267,7 @@ export function Button({
   theme: PluginTheme;
   styles: CraftStyles;
   primary?: boolean;
+  danger?: boolean;
   selected?: boolean;
   disabled?: boolean;
   compact?: boolean;
@@ -271,7 +275,7 @@ export function Button({
   icon?: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const fg = primary ? theme.colors.accentForeground : selected ? theme.colors.accent : theme.colors.foreground;
+  const fg = primary || danger ? theme.colors.accentForeground : selected ? theme.colors.accent : theme.colors.foreground;
   return (
     <Pressable
       accessibilityRole='button'
@@ -283,6 +287,7 @@ export function Button({
         styles.button,
         compact && styles.buttonCompact,
         primary && styles.buttonPrimary,
+        danger && styles.buttonDanger,
         selected && styles.buttonSelected,
         ghost && styles.buttonGhost,
         (disabled || pressed) && styles.buttonDisabled,
@@ -290,7 +295,7 @@ export function Button({
       ]}
     >
       {icon ? <Icon name={icon} size={compact ? 14 : 16} color={fg} /> : null}
-      <Text style={[styles.buttonText, compact && styles.buttonTextCompact, primary && styles.buttonTextPrimary, selected && styles.buttonTextSelected]}>
+      <Text style={[styles.buttonText, compact && styles.buttonTextCompact, primary && styles.buttonTextPrimary, danger && styles.buttonTextOnDanger, selected && styles.buttonTextSelected]}>
         {label}
       </Text>
     </Pressable>

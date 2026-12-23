@@ -191,6 +191,69 @@ describe('RebuildManager', () => {
     expect(manager.list('w1').find((item) => item.id === second.id)?.error).toBe('builder failed badly');
   });
 
+  it('starts follow-ups, resumes, and works on an existing project folder', async () => {
+    const own = path.join(workspace, 'MyApp');
+    await mkdir(own, { recursive: true });
+    await manager.start({
+      workspaceId: 'w1',
+      directory: workspace,
+      input: { kind: 'project', target: own, request: 'Add dark mode', mode: 'clean-room' },
+      host: fakeHost(),
+    });
+    let args = (spawned.calls[0] as [string, string[]])[1];
+    expect(args.slice(0, 4)).toEqual(['--clean-room', 'rebuild', '-', 'Add dark mode']);
+    expect(args[args.indexOf('--project-folder') + 1]).toBe(own);
+    expect(args[args.indexOf('--existing') + 1]).toBe('edit');
+    expect(args.slice(-2)).toEqual(['--backend', 'Amble agent']);
+    expect(manager.list('w1').some((run) => run.kind === 'project' && run.projectFolder === own)).toBe(true);
+
+    const folder = path.join(workspace, 'craft-anything', 'Site');
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, 'craft.json'), '{}');
+    await manager.start({
+      workspaceId: 'w1',
+      directory: workspace,
+      input: { kind: 'follow-up', target: folder, request: 'Make it blue', mode: 'deep', projectFolder: folder, resume: false },
+      host: fakeHost(),
+    });
+    args = (spawned.calls[1] as [string, string[]])[1];
+    expect(args).toEqual(['--deep', 'rebuild', '-', 'Make it blue', '--continue-in', folder, '--backend', 'Amble agent']);
+    const followRun = manager.list('w1')[0];
+    expect(followRun.kind).toBe('follow-up');
+    expect(followRun.projectFolder).toBe(folder);
+
+    await manager.start({
+      workspaceId: 'w1',
+      directory: workspace,
+      input: { kind: 'follow-up', target: folder, request: '', mode: 'clean-room', projectFolder: folder, resume: true },
+      host: fakeHost(),
+    });
+    args = (spawned.calls[2] as [string, string[]])[1];
+    expect(args).toEqual(['--clean-room', 'rebuild', '-', '-', '--continue-in', folder, '--resume', '--backend', 'Amble agent']);
+    expect(manager.list('w1')[0].request).toBe('Continue building');
+
+    const hasProject = path.join(workspace, 'Existing');
+    await mkdir(hasProject, { recursive: true });
+    await writeFile(path.join(hasProject, 'craft.json'), '{}');
+    await manager.start({
+      workspaceId: 'w1',
+      directory: workspace,
+      input: { kind: 'project', target: hasProject, request: 'Tweak it', mode: 'clean-room' },
+      host: fakeHost(),
+    });
+    args = (spawned.calls[3] as [string, string[]])[1];
+    expect(args[args.indexOf('--continue-in') + 1]).toBe(hasProject);
+
+    await expect(
+      manager.start({
+        workspaceId: 'w1',
+        directory: workspace,
+        input: { kind: 'project', target: 'relative/folder', request: 'X', mode: 'clean-room' },
+        host: fakeHost(),
+      }),
+    ).rejects.toThrow('Choose the full path to your project folder.');
+  });
+
   it('asks for the panel when the sibling CLI is missing', async () => {
     await rm(sibling);
     await expect(

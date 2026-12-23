@@ -15,15 +15,23 @@ shows the study, build and inspection experience.
   workbench (targets, functions, strings, imports, sections, classes, modules, resources, saved
   findings, evidence, unknowns, jobs and log).
 - **Wired to real data and actions**: panel RPCs (craft.workbench, craft.projects, craft.project,
-  craft.answer, craft.make.start, craft.make.stop, craft.open) call the installed engine with
-  fixed read-only views. Make starts the sibling headless rebuild CLI with a loopback ACP bridge
-  to the Amble agent chosen in setup; projects are stored under craft-anything/ in the workspace.
-  Questions from a build are answered in the project page. The workbench reads the shared
+  craft.answer, craft.approvals, craft.questions, craft.make.start, craft.make.stop, craft.continue,
+  craft.manage, craft.select-target, craft.open) call the installed engine with fixed views or the
+  person-mode sibling CLI for approvals, questions and project management. Make starts the sibling
+  headless rebuild CLI with a loopback ACP bridge to the Amble agent chosen in setup; projects
+  are stored under craft-anything/ in the workspace or edited in place inside it. Questions and
+  approval cards are answered natively in the project page. The workbench reads the shared
   craft-anything.cany project and supports explicit Deep-mode inspection.
 - **Upstream panel as an escape hatch**: the real upstream crates/ui-egui interface is still built
   as craft-anything-panel through the reviewed patches in tools/panel/ (and remains installable on
-  demand with checksum verification). Full panel opens it for screens not yet ported and for
-  project approval cards that need the upstream UI.
+  demand with checksum verification). Full panel opens it for upstream-only screens not needed by the
+  native study, build, check and inspection flow (such as game-file extraction, build pins and
+  attachments).
+- **Approvals and project controls**: project approval cards (Allow once, Always for this project,
+  Do not allow) are answered natively, with per-kind Default/Allow/Ask/Refuse controls, builder
+  questions Ask me/Decide yourself, follow-up messages, Pause/Continue/resume, It is done,
+  rename/duplicate/delete and open folder. Study or edit a project folder inside the workspace in
+  place from Work on my project.
 - **Installed on demand**: press Download and install in the panel (or open it from workspace
   panels / Command Center). The add-on downloads the pinned Amble-built panel archive for this
   computer, verifies its SHA-256 and unpacks it into the plugin data folder. Nothing downloads
@@ -31,8 +39,9 @@ shows the study, build and inspection experience.
 - **Upstream's flow, Amble's agent**: Start builds with the Amble agent chosen under Agent in
   setup, under that agent's own permissions. Only ready agents that take MCP tools are offered.
   Builds go to craft-anything/ in the workspace.
-- **You answer every permission request**: what the agent asks for stays pending in its chat in
-  Amble, and the panel says it is waiting. Craft Anything's own approval rules answer nothing.
+- **You answer every agent permission request**: what the Amble agent asks for stays pending in
+  its chat in Amble; the project page shows a Waiting for your permission card with a link to that
+  agent chat and resumes when you answer. Craft Anything's own approval rules answer nothing.
 - **Agent tools**: workspace agents discover get_craft_anything_project,
   open_craft_anything_target and run_craft_anything_tool. They act on the same
   craft-anything.cany project folder inside the workspace that the panel displays. Clean room is
@@ -77,8 +86,8 @@ tests/craft.test.ts covers the release pins, checksum refusal, download host all
 layout; tests/inspect.test.ts covers the read-only project inspector without creating missing
 projects; tests/workbench-model.test.ts covers the native row/stage/question/feed logic;
 tests/rebuild.test.ts and tests/rebuild-config.test.ts cover starting the headless build CLI as an
-Amble agent; tests/workbench-tools.test.ts covers the new panel RPCs, Clean-room refusals and
-project keys. The panel compiles in GitHub Actions (Panel binaries), and builds the five platform
+Amble agent; tests/workbench-tools.test.ts covers the new panel RPCs, Clean-room refusals, project keys,
+approval cards/answers, approval settings and project management. The panel compiles in GitHub Actions (Panel binaries), and builds the five platform
 archives and their SHA-256 sums.
 
 Not yet exercised: starting the panel binary inside an installed Amble host, rendering its egui

@@ -113,16 +113,22 @@ export const craftWorkbench = defineRpc({
 });
 
 /** One build job started by the panel on this computer. */
+export const ACTION_KINDS = ['web', 'commands', 'outside_files', 'publish', 'delete_outside', 'system', 'other_tools'] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
+export const APPROVAL_MODES = ['default', 'allow', 'ask', 'refuse'] as const;
+export type ApprovalMode = (typeof APPROVAL_MODES)[number];
+
 export const craftRunSchema = z
   .object({
     id: z.string().min(1),
     workspaceId: z.string().min(1),
-    kind: z.enum(['website', 'app', 'game', 'fresh']),
+    kind: z.enum(['website', 'app', 'game', 'fresh', 'project', 'follow-up']),
     request: z.string(),
     target: z.string(),
     mode: z.enum(CRAFT_MODES),
     status: z.enum(['starting', 'running', 'done', 'failed', 'stopped']),
     projectFolder: z.string().nullable(),
+    agentId: z.string().nullable(),
     log: z.array(z.string()),
     startedAt: z.number(),
     endedAt: z.number().nullable(),
@@ -151,7 +157,7 @@ export const craftProject = defineRpc({
   output: z.object({ exists: z.boolean(), data: z.unknown() }),
 });
 
-/** Answer a build's question (project_inbox_answer). Approvals stay with the full panel. */
+/** Answer a build question or approval (project_inbox_answer) as the person. */
 export const craftAnswerQuestion = defineRpc({
   name: 'craft.answer',
   input: z
@@ -161,11 +167,43 @@ export const craftAnswerQuestion = defineRpc({
       id: z.string().regex(/^[a-z0-9-]{1,64}$/),
       choice: z.string().max(500).optional(),
       text: z.string().max(4000).optional(),
+      allow: z.boolean().optional(),
+      always: z.boolean().optional(),
     })
     .strict()
-    .refine((value) => Boolean(value.choice?.trim() || value.text?.trim()), {
-      message: 'Answer with a choice or some text.',
+    .refine((value) => value.allow !== undefined || Boolean(value.choice?.trim() || value.text?.trim()), {
+      message: 'Answer with a choice, some text, or allow or deny.',
     }),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Read or change one kind of action approval (project_approvals_set) as the person. */
+export const craftApprovals = defineRpc({
+  name: 'craft.approvals',
+  input: z
+    .object({
+      workspaceId: z.string().min(1),
+      project: z.string().min(1).max(512),
+      kind: z.enum(ACTION_KINDS).optional(),
+      mode: z.enum(APPROVAL_MODES).optional(),
+    })
+    .strict()
+    .refine((value) => (value.kind === undefined) === (value.mode === undefined), {
+      message: 'Give both kind and mode, or neither to read.',
+    }),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Read or change whether a project builder asks questions or decides itself (project_questions_set). */
+export const craftQuestions = defineRpc({
+  name: 'craft.questions',
+  input: z
+    .object({
+      workspaceId: z.string().min(1),
+      project: z.string().min(1).max(512),
+      mode: z.enum(['ask', 'decide', 'default']).optional(),
+    })
+    .strict(),
   output: z.object({ result: z.unknown() }),
 });
 
@@ -175,7 +213,7 @@ export const craftStartMake = defineRpc({
   input: z
     .object({
       workspaceId: z.string().min(1),
-      kind: z.enum(['website', 'app', 'game', 'fresh']),
+      kind: z.enum(['website', 'app', 'game', 'fresh', 'project']),
       target: z.string().max(4096).optional(),
       request: z.string().min(1).max(8000),
       mode: z.enum(CRAFT_MODES).default('clean-room'),
@@ -189,6 +227,46 @@ export const craftStopMake = defineRpc({
   name: 'craft.make.stop',
   input: z.object({ workspaceId: z.string().min(1), runId: z.string().min(1) }).strict(),
   output: z.object({ ok: z.literal(true) }).strict(),
+});
+
+/** Continue a project with a follow-up message, or resume where it stopped. */
+export const craftContinueProject = defineRpc({
+  name: 'craft.continue',
+  input: z
+    .object({
+      workspaceId: z.string().min(1),
+      project: z.string().min(1).max(512),
+      request: z.string().max(8000).optional(),
+      resume: z.boolean().default(false),
+      mode: z.enum(CRAFT_MODES).default('clean-room'),
+    })
+    .strict()
+    .refine((value) => value.resume || Boolean(value.request?.trim()), {
+      message: 'Say what you want first.',
+    }),
+  output: z.object({ run: craftRunSchema }),
+});
+
+/** Rename, duplicate, delete, call done or open the folder of a build project. */
+export const craftManageProject = defineRpc({
+  name: 'craft.manage',
+  input: z
+    .object({
+      workspaceId: z.string().min(1),
+      project: z.string().min(1).max(512),
+      action: z.enum(['rename', 'duplicate', 'delete', 'finish', 'open-folder']),
+      name: z.string().min(1).max(200).optional(),
+      confirm: z.boolean().optional(),
+    })
+    .strict(),
+  output: z.object({ result: z.unknown() }),
+});
+
+/** Choose the active target in the shared inspection project. */
+export const craftSelectTarget = defineRpc({
+  name: 'craft.select-target',
+  input: z.object({ workspaceId: z.string().min(1), targetId: z.string().min(1).max(128) }).strict(),
+  output: z.object({ result: z.unknown() }),
 });
 
 /** Open a website (visitor view) or, in explicit Deep mode, a local file, folder or app as a target. */

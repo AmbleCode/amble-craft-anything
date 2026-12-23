@@ -4,6 +4,11 @@ import {
   craftAgentGet,
   craftAgentSet,
   craftAnswerQuestion,
+  craftApprovals,
+  craftContinueProject,
+  craftManageProject,
+  craftQuestions,
+  craftSelectTarget,
   craftInspect,
   craftInstall,
   craftOpenTarget,
@@ -28,13 +33,18 @@ import {
   answerQuestion,
   inspectProject,
   listProjects,
+  manageProject,
+  projectApprovals,
+  projectFolder,
+  projectQuestions,
+  selectTarget,
   showProject,
   workbenchProject,
 } from './server/inspect';
 import { installCraftAnything, removeCraftAnything } from './server/install';
 import { PanelManager } from './server/panel';
 import { dataDirectory, legacyDataDirectories, migrateLegacyData } from './server/paths';
-import { RebuildManager } from './server/rebuild';
+import { RebuildManager, resolveSiblingCli } from './server/rebuild';
 
 async function workspaceDirectory(
   amble: PluginHandlerContext['amble'],
@@ -196,18 +206,104 @@ export default function contribute(server: PluginServerContext) {
     return showProject({ cli: cli.path, workspaceDirectory: directory, project });
   });
 
-  server.handle(craftAnswerQuestion, async ({ workspaceId, project, id, choice, text }, { amble }) => {
+  server.handle(craftAnswerQuestion, async ({ workspaceId, project, id, choice, text, allow, always }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
     const cli = await resolveCli(root);
     if (!cli) throw new Error('Install the Craft Anything tools first.');
+    const person = await resolveSiblingCli(cli.path);
     const result = await answerQuestion({
-      cli: cli.path,
+      cli: person,
+      configDir: path.join(root, 'config'),
       workspaceDirectory: directory,
       project,
       id,
       choice,
       text,
+      allow,
+      always,
     });
+    return { result };
+  });
+
+  server.handle(craftApprovals, async ({ workspaceId, project, kind, mode }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const cli = await resolveCli(root);
+    if (!cli) throw new Error('Install the Craft Anything tools first.');
+    const person = await resolveSiblingCli(cli.path);
+    const result = await projectApprovals({
+      cli: person,
+      configDir: path.join(root, 'config'),
+      workspaceDirectory: directory,
+      project,
+      kind,
+      mode,
+    });
+    return { result };
+  });
+
+  server.handle(craftQuestions, async ({ workspaceId, project, mode }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const cli = await resolveCli(root);
+    if (!cli) throw new Error('Install the Craft Anything tools first.');
+    const person = await resolveSiblingCli(cli.path);
+    const result = await projectQuestions({
+      cli: person,
+      configDir: path.join(root, 'config'),
+      workspaceDirectory: directory,
+      project,
+      mode,
+    });
+    return { result };
+  });
+
+  server.handle(craftContinueProject, async ({ workspaceId, project, request, resume, mode }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const folder = await projectFolder({ workspaceDirectory: directory, project });
+    const run = await rebuilds.start({
+      workspaceId,
+      directory,
+      input: {
+        kind: 'follow-up',
+        target: folder,
+        request: resume ? '' : (request ?? ''),
+        mode,
+        projectFolder: folder,
+        resume,
+      },
+      host: bridgeHost(amble),
+    });
+    return { run };
+  });
+
+  server.handle(craftManageProject, async ({ workspaceId, project, action, name, confirm }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const cli = await resolveCli(root);
+    if (!cli) throw new Error('Install the Craft Anything tools first.');
+    const folder = await projectFolder({ workspaceDirectory: directory, project });
+    if (action === 'delete') {
+      const active = rebuilds
+        .list(workspaceId)
+        .some((run) => (run.status === 'running' || run.status === 'starting') && run.projectFolder === folder);
+      if (active) throw new Error('Pause the build first, then delete the project.');
+    }
+    const person = await resolveSiblingCli(cli.path);
+    const result = await manageProject({
+      cli: person,
+      configDir: path.join(root, 'config'),
+      workspaceDirectory: directory,
+      project,
+      action,
+      name,
+      confirm,
+    });
+    return { result };
+  });
+
+  server.handle(craftSelectTarget, async ({ workspaceId, targetId }, { amble }) => {
+    const directory = await workspaceDirectory(amble, workspaceId);
+    const cli = await resolveCli(root);
+    if (!cli) throw new Error('Install the Craft Anything tools first.');
+    const result = await selectTarget({ cli: cli.path, workspaceDirectory: directory, targetId });
     return { result };
   });
 
