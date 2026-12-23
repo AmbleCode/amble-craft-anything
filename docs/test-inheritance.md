@@ -88,6 +88,9 @@ With a `D:` drive mapped (`subst D: <folder>`) the two `auto_mode_*` tests pass 
 | --- | --- |
 | `tests/tools.test.ts` | The three workspace-agent tools, `craft.inspect`, status, install and remove handlers; the exact `--call-tool` command line, mode, timeout and environment (child process mocked) |
 | `tests/panel-manager.test.ts` | Panel process start-up arguments, command encoding, frame streaming, restart and shutdown |
+| `tests/workbench-model.test.ts` | Native row/stage/question/feed logic shared by the panel UI |
+| `tests/rebuild.test.ts`, `tests/rebuild-config.test.ts` | Starting the sibling headless rebuild CLI with an Amble ACP bridge and generated config |
+| `tests/workbench-tools.test.ts` | New native panel RPCs, fixed workbench views, Clean-room refusals, project keys and answers |
 | `tests/schemas.test.ts` | Shared schemas: tool-id pattern, modes, input bounds, frame shape, agent descriptions |
 | `tests/install-cli.test.ts` | Release pin, checksum and host checks, extraction failures, size cap, CLI resolution, data folder |
 | `tests/craft.test.ts`, `tests/inspect.test.ts` | Existing release table, install and inspect checks |

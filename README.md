@@ -1,69 +1,88 @@
 # Amble Craft Anything
 
-An optional add-on that runs the actual [Craft Anything](https://github.com/storytold/craft-anything)
-application (MIT OR Apache-2.0, pinned at `aa1e775e20ccd618ba176ff62dddbe74534615c4`) in a
-workspace panel, with Amble's agents as its AI.
+An optional add-on that embeds the actual [Craft Anything](https://github.com/storytold/craft-anything)
+application (MIT OR Apache-2.0, pinned at aa1e775e20ccd618ba176ff62dddbe74534615c4) and removes
+upstream's own agent/builder/chat/provider layer. Your Amble workspace agent is the only agent and
+operates the same workspace project through Craft Anything tools while the add-on's native panel
+shows the study, build and inspection experience.
 
 ## What it does
 
-- **Real upstream interface**: the panel hosts the actual upstream `crates/ui-egui` workbench
-  through a small native bridge binary (`craft-anything-panel`) built from the pinned source with
-  the reviewed patches in `tools/panel/`. It opens on the inspection workbench (targets, functions,
-  strings, imports, sections, classes, modules, resources, saved findings, evidence, unknowns,
-  jobs and log).
-- **Installed on demand**: press **Download and install** in the panel (or open it from workspace
+- **Native Amble interface**: the workspace panel is a responsive React Native UI styled with
+  Amble's theme: Home with your projects, Make (choose a website, app, game or a fresh start, then
+  target, request, Amble agent and Clean room/Deep mode), the Project page (Study, Build, Check,
+  Ready stages, activity feed, questions and waiting-for-person states), and the inspection
+  workbench (targets, functions, strings, imports, sections, classes, modules, resources, saved
+  findings, evidence, unknowns, jobs and log).
+- **Wired to real data and actions**: panel RPCs (craft.workbench, craft.projects, craft.project,
+  craft.answer, craft.make.start, craft.make.stop, craft.open) call the installed engine with
+  fixed read-only views. Make starts the sibling headless rebuild CLI with a loopback ACP bridge
+  to the Amble agent chosen in setup; projects are stored under craft-anything/ in the workspace.
+  Questions from a build are answered in the project page. The workbench reads the shared
+  craft-anything.cany project and supports explicit Deep-mode inspection.
+- **Upstream panel as an escape hatch**: the real upstream crates/ui-egui interface is still built
+  as craft-anything-panel through the reviewed patches in tools/panel/ (and remains installable on
+  demand with checksum verification). Full panel opens it for screens not yet ported and for
+  project approval cards that need the upstream UI.
+- **Installed on demand**: press Download and install in the panel (or open it from workspace
   panels / Command Center). The add-on downloads the pinned Amble-built panel archive for this
   computer, verifies its SHA-256 and unpacks it into the plugin data folder. Nothing downloads
-  until you ask. A `craft-anything-panel` already on `PATH` is used as a fallback.
-- **Upstream's flow, Amble's agent**: Home, Make, the project page (Study, Build, Check, Ready),
-  questions, game files and the workbench are upstream's. **Start** builds with the Amble agent
-  chosen under **Agent** in the panel's setup, under that agent's own permissions. Only ready
-  agents that take MCP tools are offered. Builds go to `craft-anything/` in the workspace.
+  until you ask. A craft-anything-panel already on PATH is used as a fallback.
+- **Upstream's flow, Amble's agent**: Start builds with the Amble agent chosen under Agent in
+  setup, under that agent's own permissions. Only ready agents that take MCP tools are offered.
+  Builds go to craft-anything/ in the workspace.
 - **You answer every permission request**: what the agent asks for stays pending in its chat in
   Amble, and the panel says it is waiting. Craft Anything's own approval rules answer nothing.
-- **Agent tools**: workspace agents discover `get_craft_anything_project`,
-  `open_craft_anything_target` and `run_craft_anything_tool`. They act on the same
-  `craft-anything.cany` project folder inside the workspace that the panel displays. Clean room is
+- **Agent tools**: workspace agents discover get_craft_anything_project,
+  open_craft_anything_target and run_craft_anything_tool. They act on the same
+  craft-anything.cany project folder inside the workspace that the panel displays. Clean room is
   the default; Deep mode is explicit.
 - **No separate keys**: upstream's AI settings tab and first-run AI setup are left out; providers
-  and sign-ins are Amble's.
+  and sign-ins are Amble's. There are no per-plugin provider, API-key or sign-in screens.
 
 ## Source, updates and checks
 
-- `upstream/` is the unmodified upstream baseline. `UPSTREAM.json` pins the repository, commit,
-  workspace version and tree digest; `UPSTREAM.md` records the baseline and Amble changes.
-- `node scripts/sync-upstream.mjs --check` verifies the baseline; `node scripts/sync-upstream.mjs`
+- upstream/ is the unmodified upstream baseline. UPSTREAM.json pins the repository, commit,
+  workspace version and tree digest; UPSTREAM.md records the baseline and Amble changes.
+- node scripts/sync-upstream.mjs --check verifies the baseline; node scripts/sync-upstream.mjs
   fetches a newly pinned commit and updates the digest for review.
-- `tools/panel/build.mjs` copies the baseline to a temporary worktree, applies the reviewed
-  overrides and `tools/panel/patches.mjs` replacements, and builds `craft-anything-panel`.
+- tools/panel/build.mjs copies the baseline to a temporary worktree, applies the reviewed
+  overrides and tools/panel/patches.mjs replacements, and builds craft-anything-panel and
+  craft-anything-cli.
+
 ## Releasing
 
 The add-on installs one panel program, released from this repository. In order:
 
-1. Dispatch **Panel binaries** on `main`.
-2. Copy the SHA-256 values from its artifacts into `shared/release.ts` and merge that.
-3. Dispatch **Panel release** with that run's ID. It publishes those same bytes as
-   `panel-v<version>`, never marked latest.
-4. Dispatch **Release** for the add-on. It refuses until every pinned archive is published.
+1. Dispatch Panel binaries on main.
+2. Copy the SHA-256 values from its artifacts into shared/release.ts and merge that.
+3. Dispatch Panel release with that run's ID. It publishes those same bytes as panel-v<version>,
+   never marked latest.
+4. Dispatch Release for the add-on. It refuses until every pinned archive is published.
 
 ## Safety defaults
 
-- Clean room is the default for `open_craft_anything_target` and for the workbench. Deep mode is
-  explicit and only for software you own or may examine.
+- Clean room is the default for Make, craft.open and workbench inspection. Deep mode is explicit,
+  for software you own or may examine, and never silently enabled.
+- The workbench's local-target open and Deep-only views are refused in Clean room, by the server
+  as well as the UI.
 - Tools that would run code or change a device keep upstream's consent behaviour and are refused
-  unless the project/person allows them. The add-on is trusted, unsandboxed code; review the source
-  first.
+  unless the project/person allows them. The add-on is trusted, unsandboxed code; review the
+  source first.
 - Use it only on software you own or may examine.
 
 ## Verification
 
-`tests/craft.test.ts` covers the release pins, checksum refusal, download host allow-list and install
-layout; `tests/inspect.test.ts` covers the read-only project inspector without creating missing
-projects. The panel compiles in GitHub Actions (`Panel binaries`), and
-it builds the five platform archives and their SHA-256 sums.
+tests/craft.test.ts covers the release pins, checksum refusal, download host allow-list and install
+layout; tests/inspect.test.ts covers the read-only project inspector without creating missing
+projects; tests/workbench-model.test.ts covers the native row/stage/question/feed logic;
+tests/rebuild.test.ts and tests/rebuild-config.test.ts cover starting the headless build CLI as an
+Amble agent; tests/workbench-tools.test.ts covers the new panel RPCs, Clean-room refusals and
+project keys. The panel compiles in GitHub Actions (Panel binaries), and builds the five platform
+archives and their SHA-256 sums.
 
 Not yet exercised: starting the panel binary inside an installed Amble host, rendering its egui
 frames in the panel canvas, and an end-to-end workspace agent call through
-`get_craft_anything_project`, `open_craft_anything_target` and `run_craft_anything_tool`. The
-release acceptance records under `release/extension-acceptance/craft-anything/` are therefore not
-updated until those installed-host checks run. See `UPSTREAM.md` too.
+get_craft_anything_project, open_craft_anything_target and run_craft_anything_tool. The release
+acceptance records under release/extension-acceptance/craft-anything/ are therefore not updated
+until those installed-host checks run. See UPSTREAM.md too.

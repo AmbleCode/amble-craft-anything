@@ -21,6 +21,11 @@ Amble modifies Craft Anything at build time (`tools/panel/patches.mjs` and
 - The ArtCraft app icon is replaced with a hammer (lucide-static, ISC) on Amble's mark colour.
 - A small bridge binary (`craft-anything-panel`) runs the real upstream egui interface offscreen
   and exchanges input and PNG frames with the add-on's workspace panel.
+- A native Amble React Native panel renders Home, Make, the project page and the inspection workbench
+  through add-on RPCs over the shared project and the headless build CLI. Upstream egui remains
+  available as an installed escape hatch through the same bridge binary.
+- When AMBLE_CRAFT_INBOX_ONLY is set, the headless rebuild command waits for project questions to be
+  answered through the project inbox instead of prompting on stdin.
 
 The ArtCraft name, wordmark and logos (upstream `docs/brand/` and `assets/app-icon/`) are
 trademarks of the ArtCraft Team and are not covered by the MIT or Apache-2.0 licences. The add-on

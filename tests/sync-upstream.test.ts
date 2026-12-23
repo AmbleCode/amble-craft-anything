@@ -56,11 +56,15 @@ describe("the pin and the real upstream/ tree", () => {
   it("keeps upstream's licences verbatim beside the baseline", async () => {
     for (const file of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"])
       expect((await stat(path.join(addon, "upstream", file))).isFile()).toBe(true);
-    expect(await readFile(path.join(addon, "LICENSE-craft-anything-MIT"), "utf8")).toBe(
-      await readFile(path.join(addon, "upstream", "LICENSE-MIT"), "utf8"),
+    const readText = async (file: string) =>
+      (await readFile(file, "utf8"))
+        .split(String.fromCharCode(13) + String.fromCharCode(10))
+        .join(String.fromCharCode(10));
+    expect(await readText(path.join(addon, "LICENSE-craft-anything-MIT"))).toBe(
+      await readText(path.join(addon, "upstream", "LICENSE-MIT")),
     );
-    expect(await readFile(path.join(addon, "LICENSE-craft-anything-APACHE"), "utf8")).toBe(
-      await readFile(path.join(addon, "upstream", "LICENSE-APACHE"), "utf8"),
+    expect(await readText(path.join(addon, "LICENSE-craft-anything-APACHE"))).toBe(
+      await readText(path.join(addon, "upstream", "LICENSE-APACHE")),
     );
   });
 });

@@ -24,6 +24,11 @@ describe("tools/panel/patches.mjs against the pinned upstream", () => {
       await cp(path.join(upstream, "crates", crate, "src"), path.join(work, "crates", crate, "src"), {
         recursive: true,
       });
+    await cp(
+      path.join(upstream, "apps", "craft-anything-cli", "src"),
+      path.join(work, "apps", "craft-anything-cli", "src"),
+      { recursive: true },
+    );
   });
   afterEach(() => rm(work, { recursive: true, force: true }));
 
@@ -77,6 +82,9 @@ describe("tools/panel/patches.mjs against the pinned upstream", () => {
     expect(await read("ui-egui/src/lib.rs")).not.toContain("hub.detect_report()");
     expect(await read("ui-egui/src/titlebar.rs")).toContain("NATIVE_FRAME: bool = false;");
     expect(await read("ui-egui/src/lib.rs")).toContain('Some("amble:pick-files".into())');
+    expect(
+      await readFile(path.join(work, "apps", "craft-anything-cli", "src", "rebuild_cmd.rs"), "utf8"),
+    ).toContain("AMBLE_CRAFT_INBOX_ONLY");
   });
 
   it("fails loudly when an anchor is gone, so an upstream bump cannot slip through", async () => {

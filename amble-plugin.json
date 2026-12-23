@@ -2,7 +2,7 @@
   "id": "craft-anything",
   "name": "Amble Craft Anything",
   "category": "addon",
-  "description": "The real Craft Anything inspection workbench in a workspace panel while Amble agents drive the same project with tools.",
+  "description": "A native Amble study, rebuild and inspection panel while Amble agents drive the same project with tools.",
   "icon": "assets/icon.png",
   "requirements": {
     "amble": ">=0.11.2"

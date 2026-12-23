@@ -92,4 +92,28 @@ export function applyPatches(root) {
     `pub const KNOWN: &[(&str, &str, &str)] = &[\n`,
     `pub const KNOWN: &[(&str, &str, &str)] = &[\n    ("amble", "craft-anything-panel", "Amble agent"),\n`,
   );
+  // Builds started from the native panel wait for questions in the project inbox instead of
+  // prompting on stdin; the panel answers them through project_inbox_answer.
+  const rebuildCmd = path.join('apps', 'craft-anything-cli', 'src', 'rebuild_cmd.rs');
+  const nl = String.fromCharCode(10);
+  replace(
+    rebuildCmd,
+    [
+      '                RunEvent::Ask(r) => {',
+      '                    end_line(&mut line_open);',
+      '                    let answer = if a.unattended { auto_answer(&r) } else { prompt_answer(&r) };',
+      '                    run.answer(&r.id, &answer)?;',
+      '                }',
+    ].join(nl),
+    [
+      '                RunEvent::Ask(r) => {',
+      '                    // Amble: the panel UI answers questions through the project inbox instead of stdin.',
+      '                    if std::env::var_os("AMBLE_CRAFT_INBOX_ONLY").is_none() {',
+      '                        end_line(&mut line_open);',
+      '                        let answer = if a.unattended { auto_answer(&r) } else { prompt_answer(&r) };',
+      '                        run.answer(&r.id, &answer)?;',
+      '                    }',
+      '                }',
+    ].join(nl),
+  );
 }

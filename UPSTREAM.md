@@ -40,3 +40,11 @@ adds `apps/craft-anything-panel` from `tools/panel/overrides/panel/`, replaces t
 | `tools/panel/overrides/panel/` | The bridge binary: upstream's `CraftApp` in an offscreen harness, JSON input and PNG frames, `--call-tool <id>` for workspace agents, and `acp`, which relays upstream's agent protocol to the add-on. It configures one AI, "Amble agent". |
 | `tools/panel/overrides/app-icon.svg` | Replaces the ArtCraft app icon, which is not open source. |
 | `tools/panel/patches.mjs` | Skips first-run AI setup, hides the AI settings tab and registers the `amble` agent. |
+| `tools/panel/patches.mjs` (CLI) | Adds AMBLE_CRAFT_INBOX_ONLY to `rebuild_cmd.rs` so the native panel can start builds that wait for project-inbox answers instead of terminal prompts. |
+
+## Native panel
+
+The add-on panel is now a native Amble React Native UI (Home, Make, Project stages and questions, and the
+inspection workbench) wired through add-on RPCs and the sibling headless CLI. The upstream egui panel
+binary and its ACP bridge remain available as an escape hatch, so the upstream baseline and reviewed
+patches stay in place.

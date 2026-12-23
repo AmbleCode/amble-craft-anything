@@ -123,7 +123,7 @@ async function doInstall(options: InstallOptions): Promise<string> {
     await rm(target, { recursive: true, force: true });
     await rename(unpacked, target);
     const cli = (await findCli(target, platform)) as string;
-    if (platform !== "win32") {
+    if (process.platform !== "win32" && platform !== "win32") {
       // The CLI beside the panel is the tool server a building agent starts.
       await run("chmod", ["+x", cli]);
       const tools = path.join(path.dirname(cli), "craft-anything-cli");
