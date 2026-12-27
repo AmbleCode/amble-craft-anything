@@ -473,14 +473,14 @@ describe("workspace agent tools and the --call-tool bridge", () => {
 
   describe("data from the old Paseo-named home", () => {
     it("is copied to the host's plugin-data folder when the add-on starts, and the old copy stays", async () => {
-      const legacy = path.join(process.env.HOME!, ".paseo", "plugin-data", "craft-anything", "0.2.9");
+      const legacy = path.join(process.env.HOME!, ".paseo", "plugin-data", "craft-anything", "0.2.10");
       await mkdir(legacy, { recursive: true });
       await writeFile(path.join(legacy, cliFileName(process.platform)), "old binary");
       const { handlers, cleanup } = setup();
       mock().respondWith(() => `craft-anything-panel ${CRAFT_ANYTHING_VERSION}\n`);
       const status = await handlers.get("craft.status")!({}, {});
       expect(status.path).toBe(
-        path.join(home, "plugin-data", "craft-anything", "0.2.9", cliFileName(process.platform)),
+        path.join(home, "plugin-data", "craft-anything", "0.2.10", cliFileName(process.platform)),
       );
       expect((await stat(path.join(legacy, cliFileName(process.platform)))).isFile()).toBe(true);
       cleanup();
