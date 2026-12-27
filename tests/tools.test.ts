@@ -545,7 +545,7 @@ describe("workspace agent tools and the --call-tool bridge", () => {
         });
         for (const url of urls)
           expect(url).toMatch(
-            /^https:\/\/github\.com\/AmbleCode\/amble-craft-anything\/releases\/download\/panel-v0\.2\.9\//u,
+            /^https:\/\/github\.com\/AmbleCode\/amble-craft-anything\/releases\/download\/panel-v0\.2\.10\//u,
           );
         cleanup();
       } finally {
