@@ -7,7 +7,7 @@
  * An all-zero checksum means that archive is not published yet: nothing installs against it, the
  * panel release refuses to publish and so does the add-on release.
  */
-export const CRAFT_ANYTHING_VERSION = "0.2.10";
+export const CRAFT_ANYTHING_VERSION = "0.2.11";
 export const CRAFT_ANYTHING_REPOSITORY = "AmbleCode/amble-craft-anything";
 export const CRAFT_ANYTHING_TAG = `panel-v${CRAFT_ANYTHING_VERSION}`;
 const UNPUBLISHED = "0".repeat(64);
@@ -24,32 +24,32 @@ const base = `https://github.com/${CRAFT_ANYTHING_REPOSITORY}/releases/download/
 const ARTIFACTS: Record<string, ReleaseArtifact> = {
   "win32-x64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-windows-x64.zip`,
-    sha256: "5c9cd6b302968e93384f58cf9ce8ce6287652d33c0b1123643f190f45f18bcb0",
+    sha256: UNPUBLISHED,
     kind: "zip",
   },
   "win32-arm64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-windows-arm64.zip`,
-    sha256: "ae9a627c09e27f24b2628e0d405b8653265fdc6ac754ef142634aebc21355037",
+    sha256: UNPUBLISHED,
     kind: "zip",
   },
   "linux-x64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-linux-x64.tar.gz`,
-    sha256: "bb168fc2ca0681c8502e8b9f033b22dcc7da3ef9ba01f1cc887f2a599cad0b68",
+    sha256: UNPUBLISHED,
     kind: "tar.gz",
   },
   "linux-arm64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-linux-arm64.tar.gz`,
-    sha256: "ac1d9c50c0e96c25a434702bf251a85e2dcfa8b5c76c647c1778cdc097bd3e31",
+    sha256: UNPUBLISHED,
     kind: "tar.gz",
   },
   "darwin-x64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-macos-universal.zip`,
-    sha256: "26fb2ec0932c60acb3bb360d7a07c11d4ca7e700183fb046816927499c2d4c8b",
+    sha256: UNPUBLISHED,
     kind: "zip",
   },
   "darwin-arm64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-macos-universal.zip`,
-    sha256: "26fb2ec0932c60acb3bb360d7a07c11d4ca7e700183fb046816927499c2d4c8b",
+    sha256: UNPUBLISHED,
     kind: "zip",
   },
 };

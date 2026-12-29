@@ -52,7 +52,7 @@ describe('RebuildManager', () => {
     spawned.calls.length = 0;
     root = await mkdtemp(path.join(tmpdir(), 'craft-rebuild-root-'));
     workspace = await mkdtemp(path.join(tmpdir(), 'craft-rebuild-ws-'));
-    const install = path.join(root, '0.2.10');
+    const install = path.join(root, '0.2.11');
     await mkdir(install, { recursive: true });
     panelPath = path.join(install, cliFileName(process.platform));
     sibling = path.join(install, process.platform === 'win32' ? 'craft-anything-cli.exe' : 'craft-anything-cli');

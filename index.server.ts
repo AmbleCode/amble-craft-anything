@@ -503,7 +503,10 @@ export default function contribute(server: PluginServerContext) {
       const result = await listProjectPins({ cli: person, configDir, projectFolder: folder, projectKey: project, runtime: pinRuntime });
       return { result };
     }
-    const listed = await listProjects({ cli: await personCli(), workspaceDirectory: directory });
+    // Only the panel program answers --call-tool; its sibling command-line tool refuses it.
+    const panel = await resolveCli(root);
+    if (!panel) throw new Error('Install the Craft Anything tools first.');
+    const listed = await listProjects({ cli: panel.path, workspaceDirectory: directory });
     const raw = listed.data && typeof listed.data === 'object' && !Array.isArray(listed.data) ? (listed.data as Record<string, unknown>) : {};
     const projects = Array.isArray(raw.projects) ? raw.projects : [];
     const rows: unknown[] = [];

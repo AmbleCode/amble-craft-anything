@@ -89,7 +89,7 @@ describe("install failure modes", () => {
   const artifact = {
     file: "x.tar.gz",
     kind: "tar.gz" as const,
-    url: "https://github.com/AmbleCode/amble-craft-anything/releases/download/panel-v0.2.10/x.tar.gz",
+    url: "https://github.com/AmbleCode/amble-craft-anything/releases/download/panel-v0.2.11/x.tar.gz",
     sha256: createHash("sha256").update(bytes).digest("hex"),
   };
   const respond = (body: Buffer | null, init: ResponseInit = { status: 200 }, url = artifact.url) =>
@@ -226,7 +226,7 @@ describe("install failure modes", () => {
 describe("removeCraftAnything", () => {
   it("empties the folder, tolerates a missing one, and keeps the root", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "craft-remove-"));
-    await mkdir(path.join(root, "0.2.10", "x"), { recursive: true });
+    await mkdir(path.join(root, "0.2.11", "x"), { recursive: true });
     await writeFile(path.join(root, "f"), "x");
     await removeCraftAnything(root);
     expect(await readdir(root)).toEqual([]);
