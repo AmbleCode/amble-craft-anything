@@ -24,32 +24,32 @@ const base = `https://github.com/${CRAFT_ANYTHING_REPOSITORY}/releases/download/
 const ARTIFACTS: Record<string, ReleaseArtifact> = {
   "win32-x64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-windows-x64.zip`,
-    sha256: UNPUBLISHED,
+    sha256: "5980d93f82ee84c5ab5f9aaeac6e5797503bc2839035e8cfae427e8d4505aac9",
     kind: "zip",
   },
   "win32-arm64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-windows-arm64.zip`,
-    sha256: UNPUBLISHED,
+    sha256: "04ecac8c1b60ada2783ba1c3eed922b01bb5ae5411051ffde6341fa56bd5999e",
     kind: "zip",
   },
   "linux-x64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-linux-x64.tar.gz`,
-    sha256: UNPUBLISHED,
+    sha256: "40ff5ebae8804e1943cb7331c7ac0b6bfd90e1bc46b45ee1623c52236c7a8d09",
     kind: "tar.gz",
   },
   "linux-arm64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-linux-arm64.tar.gz`,
-    sha256: UNPUBLISHED,
+    sha256: "a283174a470fdedfb6595f746c695185cf75ff58d9668786044533b2b5ac6972",
     kind: "tar.gz",
   },
   "darwin-x64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-macos-universal.zip`,
-    sha256: UNPUBLISHED,
+    sha256: "86221ef276bc3968e65cd0e9a9bcbf0845b723bd67af21d741406fac21489e85",
     kind: "zip",
   },
   "darwin-arm64": {
     file: `craft-anything-panel-${CRAFT_ANYTHING_VERSION}-macos-universal.zip`,
-    sha256: UNPUBLISHED,
+    sha256: "86221ef276bc3968e65cd0e9a9bcbf0845b723bd67af21d741406fac21489e85",
     kind: "zip",
   },
 };
