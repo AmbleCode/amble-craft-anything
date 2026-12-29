@@ -524,6 +524,18 @@ describe('native panel RPCs', () => {
     cleanup();
   });
 
+  it('reads the projects of every pinned build from the panel program', async () => {
+    await installFakeCli();
+    const { handlers, cleanup } = setup();
+    mock().respondWith(() => JSON.stringify({ result: { projects: [] } }));
+    const listed = await handlers.get('craft.pins.list')!({ workspaceId: 'w1' }, hostFor(workspace));
+    expect(listed.result).toEqual({ count: 0, pins: [], copied_bytes: 0 });
+    const call = mock().calls.find((entry) => entry.args[0] === '--call-tool')!;
+    expect(call.args[1]).toBe('project_list');
+    expect(path.basename(call.command)).toBe(cliFileName(process.platform));
+    cleanup();
+  });
+
   it('creates, lists, serves, stops, renames and removes pinned builds', async () => {
     await installFakeCli();
     const folder = path.join(workspace, 'craft-anything', 'Site');
