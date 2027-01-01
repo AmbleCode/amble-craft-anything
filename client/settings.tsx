@@ -327,7 +327,7 @@ export function SettingsScreen({
         {tab === 'general' ? (
           <>
             <Card styles={styles}>
-              <Text style={styles.sectionLabel}>Build agent</Text>
+              <Text style={styles.sectionLabel}>Build with</Text>
               <Agent />
               <Text style={styles.tiny}>Builds use the Amble agent chosen here, under its own permissions. Every permission request is answered by you in that agent chat in Amble; Craft Anything never answers them itself.</Text>
             </Card>

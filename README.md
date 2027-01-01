@@ -48,13 +48,12 @@ shows the study, build and inspection experience.
   mode and its effective approval/question behaviour, Deep mode, runtime study, build tuning,
   Ghidra status and memory plus installation, game engine setup, external engine installation,
   and MCP plugin list/add/remove/refresh.
-- **Installed on demand**: press Download and install in the panel (or open it from workspace
-  panels / Command Center). The add-on downloads the pinned Amble-built panel archive for this
-  computer, verifies its SHA-256 and unpacks it into the plugin data folder. Nothing downloads
-  until you ask. A craft-anything-panel already on PATH is used as a fallback.
-- **Upstream's flow, Amble's agent**: Start builds with the Amble agent chosen under Agent in
-  setup, under that agent's own permissions. Only ready agents that take MCP tools are offered.
-  Builds go to craft-anything/ in the workspace.
+- **Set up on first open**: the panel program is too large to ship inside the add-on, so opening
+  Craft Anything downloads the pinned Amble-built archive for this computer (about 70 to 140 MB),
+  verifies its SHA-256 and unpacks it into the plugin data folder. Nothing downloads before you
+  open it. A craft-anything-panel already on PATH is used instead.
+- **Model picker**: Start builds with the model chosen on the home screen or in Setup, under that
+  agent's own permissions. Only ready models whose agent takes MCP tools are offered.
 - **You answer every agent permission request**: what the Amble agent asks for stays pending in
   its chat in Amble; the project page shows a Waiting for your permission card with a link to that
   agent chat and resumes when you answer. Craft Anything's own approval rules answer nothing.
