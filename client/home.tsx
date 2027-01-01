@@ -6,6 +6,7 @@ import { Icon, ScrollView } from '@amble/plugin/client/ui';
 import { craftProjects, type CraftRun } from '../shared/actions';
 import { projectsFrom, statusTone, targetLabel, type ProjectSummary, type Tone } from '../shared/workbench';
 import { PinsPanel } from './pins';
+import { Agent } from './upstream-panel';
 import { Badge, Button, Card, EmptyState, ErrorNotice, IconButton, type CraftStyles } from './ui';
 
 function errorText(error: unknown): string {
@@ -81,6 +82,7 @@ export function HomeScreen({
             <Button label='Just look inside' icon='Search' onPress={onOpenWorkbench} theme={theme} styles={styles} />
             <Button label='Game files' icon='Package' onPress={onOpenGameFiles} theme={theme} styles={styles} />
           </View>
+          <Agent />
         </Card>
 
         {running.length > 0 ? (

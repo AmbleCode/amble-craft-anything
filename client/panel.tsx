@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { PluginTheme } from '@amble/plugin';
 import { useRpc, type PluginWorkspacePanelProps } from '@amble/plugin/client';
@@ -10,7 +10,7 @@ import { HomeScreen } from './home';
 import { MakeScreen } from './make';
 import { ProjectScreen } from './project';
 import { SettingsScreen } from './settings';
-import { Agent, Install, Surface } from './upstream-panel';
+import { Agent, Setup, Surface } from './upstream-panel';
 import { Button, Card, type CraftStyles, useCraftStyles } from './ui';
 import { WorkbenchScreen } from './workbench';
 
@@ -31,6 +31,9 @@ export function CraftPanel({ workspaceId, theme, layout, navigation }: PluginWor
   const [makeKind, setMakeKind] = useState<MakeKind>('fresh');
   const [showFull, setShowFull] = useState(false);
   const compact = layout.compact;
+  // Removing the program in Setup must not download it again straight away.
+  const wasInstalled = useRef(false);
+  if (status?.installed) wasInstalled.current = true;
 
   const refresh = useCallback(async () => {
     try {
@@ -62,14 +65,11 @@ export function CraftPanel({ workspaceId, theme, layout, navigation }: PluginWor
             Study how a website, app or game works with real inspection tools. Your Amble workspace agent drives the same project through its Craft Anything tools. Use it only on software you own or may examine.
           </Text>
         </Card>
+        <Setup status={status} onChange={setStatus} automatic={!wasInstalled.current} />
         <Card styles={styles}>
-          <Text style={styles.sectionLabel}>Build agent</Text>
+          <Text style={styles.sectionLabel}>Build with</Text>
           <Agent />
-          <Text style={styles.tiny}>Builds use the Amble agent chosen here, under its own permissions. Every permission request is answered by you in that agent chat in Amble.</Text>
-        </Card>
-        <Card styles={styles}>
-          <Text style={styles.sectionLabel}>Craft Anything panel</Text>
-          <Install status={status} onChange={setStatus} theme={theme} />
+          <Text style={styles.tiny}>Builds run under this model's own permissions. You answer every permission request in that agent's chat in Amble.</Text>
         </Card>
       </ScrollView>
     );

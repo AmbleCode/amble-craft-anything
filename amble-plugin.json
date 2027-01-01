@@ -6,5 +6,46 @@
   "icon": "assets/icon.png",
   "requirements": {
     "amble": ">=0.11.2"
-  }
+  },
+  "installFiles": [
+    {
+      "name": "panel.zip",
+      "platform": "win32",
+      "arch": "x64",
+      "url": "https://github.com/AmbleCode/amble-craft-anything/releases/download/panel-v0.2.11/craft-anything-panel-0.2.11-windows-x64.zip",
+      "sha256": "5980d93f82ee84c5ab5f9aaeac6e5797503bc2839035e8cfae427e8d4505aac9",
+      "bytes": 69881410
+    },
+    {
+      "name": "panel.zip",
+      "platform": "win32",
+      "arch": "arm64",
+      "url": "https://github.com/AmbleCode/amble-craft-anything/releases/download/panel-v0.2.11/craft-anything-panel-0.2.11-windows-arm64.zip",
+      "sha256": "04ecac8c1b60ada2783ba1c3eed922b01bb5ae5411051ffde6341fa56bd5999e",
+      "bytes": 66635944
+    },
+    {
+      "name": "panel.tar.gz",
+      "platform": "linux",
+      "arch": "x64",
+      "url": "https://github.com/AmbleCode/amble-craft-anything/releases/download/panel-v0.2.11/craft-anything-panel-0.2.11-linux-x64.tar.gz",
+      "sha256": "40ff5ebae8804e1943cb7331c7ac0b6bfd90e1bc46b45ee1623c52236c7a8d09",
+      "bytes": 74269974
+    },
+    {
+      "name": "panel.tar.gz",
+      "platform": "linux",
+      "arch": "arm64",
+      "url": "https://github.com/AmbleCode/amble-craft-anything/releases/download/panel-v0.2.11/craft-anything-panel-0.2.11-linux-arm64.tar.gz",
+      "sha256": "a283174a470fdedfb6595f746c695185cf75ff58d9668786044533b2b5ac6972",
+      "bytes": 71740968
+    },
+    {
+      "name": "panel.zip",
+      "platform": "darwin",
+      "url": "https://github.com/AmbleCode/amble-craft-anything/releases/download/panel-v0.2.11/craft-anything-panel-0.2.11-macos-universal.zip",
+      "sha256": "86221ef276bc3968e65cd0e9a9bcbf0845b723bd67af21d741406fac21489e85",
+      "bytes": 138476206
+    }
+  ]
 }

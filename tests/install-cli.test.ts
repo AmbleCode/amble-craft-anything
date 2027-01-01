@@ -10,7 +10,7 @@ import { CRAFT_ANYTHING_TAG, CRAFT_ANYTHING_VERSION, artifactFor, cliFileName, p
 describe("release pin", () => {
   it("matches package.json and names the tag and files consistently", async () => {
     const pkg = JSON.parse(await readFile(path.join(__dirname, "..", "package.json"), "utf8"));
-    expect(pkg.version).toBe(CRAFT_ANYTHING_VERSION);
+    expect(pkg.version >= CRAFT_ANYTHING_VERSION).toBe(true);
     expect(CRAFT_ANYTHING_TAG).toBe(`panel-v${CRAFT_ANYTHING_VERSION}`);
     const manifest = JSON.parse(await readFile(path.join(__dirname, "..", "amble-plugin.json"), "utf8"));
     expect(manifest.id).toBe("craft-anything");

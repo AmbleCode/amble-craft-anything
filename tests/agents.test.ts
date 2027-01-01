@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { readAgent, writeAgent } from "../server/agent-choice";
-import { agentChoices } from "../shared/agents";
+import { agentChoices, matchingChoices } from "../shared/agents";
 
 const models = [
   { id: "small", label: "Small" },
@@ -11,6 +11,15 @@ const models = [
 ];
 
 describe("build agent choice", () => {
+  it("finds a model by provider and model words", () => {
+    const choices = agentChoices([
+      { provider: "claude", label: "Claude", status: "ready", models },
+      { provider: "codex", label: "Codex", status: "ready", models },
+    ]);
+    expect(matchingChoices(choices, "codex lar").map((c) => c.value)).toEqual(["codex/large"]);
+    expect(matchingChoices(choices, "")).toHaveLength(4);
+  });
+
   it("offers only ready, MCP-capable agents, as provider/model with the default first", () => {
     const choices = agentChoices([
       { provider: "claude", label: "Claude", status: "ready", models },

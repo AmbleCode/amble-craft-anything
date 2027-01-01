@@ -20,9 +20,18 @@ export function agentChoices(entries: readonly ProviderEntry[]) {
     const models = [...(entry.models ?? [])].sort(
       (a, b) => Number(b.isDefault ?? false) - Number(a.isDefault ?? false),
     );
+    const providerName = entry.label ?? entry.provider;
     return models.map((model) => ({
-      label: `${entry.label ?? entry.provider} · ${model.label}`,
+      label: `${providerName} · ${model.label}`,
+      model: model.label,
+      providerName,
       value: `${entry.provider}/${model.id}`,
     }));
   });
+}
+
+/** The choices whose provider or model contains every word typed. */
+export function matchingChoices<Choice extends { label: string }>(choices: readonly Choice[], query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return choices.filter((choice) => words.every((word) => choice.label.toLowerCase().includes(word)));
 }

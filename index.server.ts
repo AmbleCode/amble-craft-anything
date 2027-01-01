@@ -57,6 +57,7 @@ import {
 } from './shared/actions';
 import type { BridgeHost } from './server/agent-bridge';
 import { readAgent, writeAgent } from './server/agent-choice';
+import { installBundledPanel } from './server/bundled';
 import { readStatus, resolveCli } from './server/cli';
 import {
   answerQuestion,
@@ -146,16 +147,27 @@ export default function contribute(server: PluginServerContext) {
   const previews = new StaticSiteManager();
   const pinRuntime = new PinRuntime();
   const configDir = path.join(root, 'config');
+  // The panel arrived with the add-on; unpacking it must not delay the add-on's start.
+  const unpacked = installBundledPanel((server as { host?: { pluginDirectory?: string } }).host?.pluginDirectory, {
+    root,
+  }).catch((error) => {
+    console.warn(`[craft-anything] could not unpack the panel: ${(error as Error).message}`);
+    return false;
+  });
+  const findPanel = async () => {
+    await unpacked;
+    return resolveCli(root);
+  };
 
   async function personCli(): Promise<string> {
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     return resolveSiblingCli(cli.path);
   }
 
   async function resolveProjectFor(amble: PluginHandlerContext['amble'], workspaceId: string, project: string) {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     const folder = await projectFolder({ workspaceDirectory: directory, project });
     return { directory, cli: cli.path, folder };
@@ -171,7 +183,7 @@ export default function contribute(server: PluginServerContext) {
   ): Promise<unknown> {
     const directory = await workspaceDirectory(amble, workspaceId);
     const project = path.join(directory, 'craft-anything.cany');
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything panel first.');
     const { execFile } = await import('node:child_process');
     const { promisify } = await import('node:util');
@@ -226,7 +238,10 @@ export default function contribute(server: PluginServerContext) {
     return { result };
   }
 
-  server.handle(craftStatus, () => readStatus(root));
+  server.handle(craftStatus, async () => {
+    await unpacked;
+    return readStatus(root);
+  });
   server.handle(craftAgentGet, async () => ({ provider: await readAgent(root) }));
   server.handle(craftAgentSet, async ({ provider }) => {
     await writeAgent(root, provider);
@@ -247,14 +262,14 @@ export default function contribute(server: PluginServerContext) {
   server.handle(craftInspect, async ({ workspaceId, view }, { amble }) => {
     // The directory comes from the host's own record of the workspace, never from the caller.
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     return inspectProject({ cli: cli.path, workspaceDirectory: directory, view });
   });
 
   server.handle(craftWorkbench, async ({ workspaceId, view, mode, group, evidenceId }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     return workbenchProject({
       cli: cli.path,
@@ -268,7 +283,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(craftProjects, async ({ workspaceId }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     const result = await listProjects({ cli: cli.path, workspaceDirectory: directory });
     return { ...result, runs: rebuilds.list(workspaceId) };
@@ -276,14 +291,14 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(craftProject, async ({ workspaceId, project }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     return showProject({ cli: cli.path, workspaceDirectory: directory, project });
   });
 
   server.handle(craftAnswerQuestion, async ({ workspaceId, project, id, choice, text, allow, always }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     const person = await resolveSiblingCli(cli.path);
     const result = await answerQuestion({
@@ -302,7 +317,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(craftApprovals, async ({ workspaceId, project, kind, mode }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     const person = await resolveSiblingCli(cli.path);
     const result = await projectApprovals({
@@ -318,7 +333,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(craftQuestions, async ({ workspaceId, project, mode }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     const person = await resolveSiblingCli(cli.path);
     const result = await projectQuestions({
@@ -355,7 +370,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(craftManageProject, async ({ workspaceId, project, action, name, confirm }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     const folder = await projectFolder({ workspaceDirectory: directory, project });
     if (action === 'delete') {
@@ -379,7 +394,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(craftSelectTarget, async ({ workspaceId, targetId }, { amble }) => {
     const directory = await workspaceDirectory(amble, workspaceId);
-    const cli = await resolveCli(root);
+    const cli = await findPanel();
     if (!cli) throw new Error('Install the Craft Anything tools first.');
     const result = await selectTarget({ cli: cli.path, workspaceDirectory: directory, targetId });
     return { result };
@@ -504,7 +519,7 @@ export default function contribute(server: PluginServerContext) {
       return { result };
     }
     // Only the panel program answers --call-tool; its sibling command-line tool refuses it.
-    const panel = await resolveCli(root);
+    const panel = await findPanel();
     if (!panel) throw new Error('Install the Craft Anything tools first.');
     const listed = await listProjects({ cli: panel.path, workspaceDirectory: directory });
     const raw = listed.data && typeof listed.data === 'object' && !Array.isArray(listed.data) ? (listed.data as Record<string, unknown>) : {};

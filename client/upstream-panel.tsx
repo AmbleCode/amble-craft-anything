@@ -16,9 +16,12 @@ import {
 } from "@amble/plugin/client";
 import type { PluginTheme } from "@amble/plugin";
 import {
+  Combobox,
+  Loading,
   ScrollView,
   SettingsAction,
   SettingsCard,
+  SettingsRow,
   SettingsSection,
   SettingsSelect,
 } from "@amble/plugin/client/ui";
@@ -34,7 +37,7 @@ import {
   type PanelEvent,
   type PanelInputEvent,
 } from "../shared/actions";
-import { agentChoices } from "../shared/agents";
+import { agentChoices, matchingChoices } from "../shared/agents";
 
 const styles = StyleSheet.create({
   fill: { flex: 1, minHeight: 0, minWidth: 0 },
@@ -240,17 +243,18 @@ export function Install({
   );
 }
 
-/** Which Amble agent upstream's Start button builds with; the first ready one until changed. */
+/** Which Amble model builds; the first ready one until changed. */
 export function Agent() {
   const paseo = usePaseo();
   const read = useRpc(craftAgentGet);
   const write = useRpc(craftAgentSet);
-  const [options, setOptions] = useState<{ label: string; value: string }[] | null>(null);
+  const [options, setOptions] = useState<ReturnType<typeof agentChoices> | null>(null);
   const [provider, setProvider] = useState("");
   const [error, setError] = useState<string | null>(null);
   const choose = useCallback(
     (value: string) => {
       setProvider(value);
+      setError(null);
       write({ provider: value }).catch((e) => setError(errorText(e)));
     },
     [write],
@@ -273,16 +277,103 @@ export function Agent() {
     };
   }, [paseo, read, choose]);
 
+  const chosen = options?.find((option) => option.value === provider);
+  const value = useMemo(
+    () => (provider ? { id: provider, label: chosen?.label ?? provider } : null),
+    [provider, chosen?.label],
+  );
+  const search = useCallback(
+    async ({ query }: { query: string }) =>
+      matchingChoices(options ?? [], query).map((option) => ({
+        id: option.value,
+        label: option.model,
+        description: option.providerName,
+      })),
+    [options],
+  );
+  const select = useCallback(({ item }: { item: { id: string } }) => choose(item.id), [choose]);
+  const hint = options?.length === 0 ? "No ready model can use Craft Anything's tools." : undefined;
+
   return (
     <SettingsCard>
-      <SettingsSelect
-        label="Agent"
-        hint={options?.length === 0 ? "No ready agent supports MCP tools." : undefined}
-        value={provider}
-        options={options ?? []}
-        onValueChange={choose}
-      />
+      {Combobox ? (
+        <SettingsRow label="Model" hint={hint}>
+          <Combobox
+            title="Model"
+            icon="Sparkles"
+            value={value}
+            search={search}
+            onSelect={select}
+            disabled={!options?.length}
+          />
+        </SettingsRow>
+      ) : (
+        <SettingsSelect
+          label="Model"
+          hint={hint}
+          value={provider}
+          options={options ?? []}
+          onValueChange={choose}
+        />
+      )}
       {error ? <Text style={styles.noticeBody}>{error}</Text> : null}
+    </SettingsCard>
+  );
+}
+
+/**
+ * The panel program, fetched the first time Craft Anything is opened: it is too large to ship
+ * inside the add-on. `automatic` is off after the person removed it, so it does not come back.
+ */
+export function Setup({
+  status,
+  onChange,
+  automatic,
+}: {
+  status: CraftStatus;
+  onChange: (status: CraftStatus) => void;
+  automatic: boolean;
+}) {
+  const install = useRpc(craftInstall);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const started = useRef(false);
+  const start = useCallback(() => {
+    setBusy(true);
+    setError(null);
+    install({})
+      .then(onChange)
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setBusy(false));
+  }, [install, onChange]);
+
+  useEffect(() => {
+    if (!automatic || !status.supported || started.current) return;
+    started.current = true;
+    start();
+  }, [automatic, status.supported, start]);
+
+  if (!status.supported)
+    return (
+      <Text style={styles.noticeBody}>Amble's Craft Anything build has no package for this computer.</Text>
+    );
+  if (busy)
+    return (
+      <View style={styles.notice}>
+        <Loading />
+        <Text style={styles.noticeBody}>
+          Setting up Craft Anything. It downloads once (about 70 to 140 MB) and is checked before use.
+        </Text>
+      </View>
+    );
+  return (
+    <SettingsCard>
+      <SettingsAction
+        label={error ? "Setup did not finish" : "Craft Anything was removed from this computer"}
+        error={error}
+        actionLabel={error ? "Try again" : "Set up again"}
+        onPress={start}
+      />
     </SettingsCard>
   );
 }

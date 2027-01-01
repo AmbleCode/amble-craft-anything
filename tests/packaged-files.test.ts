@@ -34,6 +34,7 @@ const EXPECTED = [
   "package.json",
   "server/agent-bridge.ts",
   "server/agent-choice.ts",
+  "server/bundled.ts",
   "server/cli.ts",
   "server/game.ts",
   "server/inspect.ts",
