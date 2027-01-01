@@ -48,10 +48,11 @@ shows the study, build and inspection experience.
   mode and its effective approval/question behaviour, Deep mode, runtime study, build tuning,
   Ghidra status and memory plus installation, game engine setup, external engine installation,
   and MCP plugin list/add/remove/refresh.
-- **Set up on first open**: the panel program is too large to ship inside the add-on, so opening
-  Craft Anything downloads the pinned Amble-built archive for this computer (about 70 to 140 MB),
-  verifies its SHA-256 and unpacks it into the plugin data folder. Nothing downloads before you
-  open it. A craft-anything-panel already on PATH is used instead.
+- **Complete at install**: Amble downloads this computer's pinned panel archive (about 70 to
+  140 MB) as part of installing the add-on (`installFiles` in amble-plugin.json), and the add-on
+  unpacks it on start after checking its SHA-256. An older Amble that does not do this downloads the
+  same archive when Craft Anything is first opened. A craft-anything-panel already on PATH is used
+  when the add-on has no copy of its own.
 - **Model picker**: Start builds with the model chosen on the home screen or in Setup, under that
   agent's own permissions. Only ready models whose agent takes MCP tools are offered.
 - **You answer every agent permission request**: what the Amble agent asks for stays pending in

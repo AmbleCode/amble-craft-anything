@@ -7,6 +7,7 @@
  * An all-zero checksum means that archive is not published yet: nothing installs against it, the
  * panel release refuses to publish and so does the add-on release.
  */
+/** The panel program's version; the add-on in package.json may be newer than it. */
 export const CRAFT_ANYTHING_VERSION = "0.2.11";
 export const CRAFT_ANYTHING_REPOSITORY = "AmbleCode/amble-craft-anything";
 export const CRAFT_ANYTHING_TAG = `panel-v${CRAFT_ANYTHING_VERSION}`;

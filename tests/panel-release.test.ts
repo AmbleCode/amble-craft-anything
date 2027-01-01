@@ -25,12 +25,10 @@ describe("panel release pins", () => {
     expect(pinnedArtifacts()).toHaveLength(5);
   });
 
-  it("builds the panel program at the same version the add-on installs", () => {
+  it("builds the panel program at the version the add-on installs", () => {
     const root = path.join(__dirname, "..");
     const cargo = readFileSync(path.join(root, "tools/panel/overrides/panel/Cargo.toml"), "utf8");
     const panel = /^version\s*=\s*"([^"]+)"/mu.exec(cargo.replace(/^\uFEFF/u, ""))?.[1];
-    const addon = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;
-    expect(panel).toBe(addon);
     expect(panel).toBe(CRAFT_ANYTHING_VERSION);
   });
 });
